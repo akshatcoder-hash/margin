@@ -90,7 +90,18 @@ export default createServerEntry({
                   publicOrigin: resolution.publicOrigin,
               }
             : { basePath: "", publicOrigin: null }
-        if (!scope.basePath) return siteScope().run(scope, () => serve(request))
+        // A noindex site marks every response it serves, whichever route or
+        // middleware produced it, so no surface (HTML, .md, llms*, search,
+        // MCP, sitemaps) can forget. Cached like any other response: the
+        // host purges the site when the flag changes.
+        const respond = async (served: Request): Promise<Response> => {
+            const response = await siteScope().run(scope, () => serve(served))
+            if (!resolution?.noindex) return response
+            const marked = new Response(response.body, response)
+            marked.headers.set("X-Robots-Tag", "noindex")
+            return marked
+        }
+        if (!scope.basePath) return respond(request)
 
         const url = new URL(request.url)
         const inner = stripBase(url.pathname, scope.basePath)
@@ -128,15 +139,10 @@ export default createServerEntry({
             return new Response(null, { status: 308, headers })
         }
 
-        return siteScope().run(scope, () =>
-            serve(
-                inner === null
-                    ? request
-                    : new Request(
-                          new URL(`${inner}${url.search}`, url),
-                          request,
-                      ),
-            ),
+        return respond(
+            inner === null
+                ? request
+                : new Request(new URL(`${inner}${url.search}`, url), request),
         )
     },
 })

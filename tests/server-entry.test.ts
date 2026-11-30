@@ -26,6 +26,7 @@ const calls = vi.hoisted(() => {
             throw new Error("render failed")
         },
         basePath: "",
+        noindex: false,
         lookupFails: false,
     }
 })
@@ -55,6 +56,7 @@ vi.mock("#docs-extensions", () => ({
                 canonicalHost: null,
                 basePath: calls.basePath,
                 publicOrigin: null,
+                noindex: calls.noindex,
             }
         },
         // Answers the exact path the hosted plugin's proxy check uses.
@@ -93,6 +95,7 @@ afterEach(() => {
     calls.scheduled.length = 0
     calls.seen.length = 0
     calls.basePath = ""
+    calls.noindex = false
     calls.lookupFails = false
     calls.respond = () => {
         throw new Error("render failed")
@@ -137,4 +140,46 @@ it("serves at the root when the site lookup fails", async () => {
     )
     expect(await res.text()).toBe("handled")
     expect(calls.seen).toEqual([{ path: "/guide?tab=1", prefixed: "/y" }])
+})
+
+it("marks every response of a noindex site, keeping its cache headers", async () => {
+    calls.noindex = true
+    calls.basePath = "/docs"
+    calls.respond = () =>
+        new Response("page", {
+            headers: { "Cache-Control": "public, max-age=60" },
+        })
+    const server = await entry()
+
+    const res = await server.fetch(
+        new Request("https://docs.test.invalid/docs/guide"),
+    )
+
+    expect(await res.text()).toBe("page")
+    expect(res.headers.get("x-robots-tag")).toBe("noindex")
+    expect(res.headers.get("cache-control")).toBe("public, max-age=60")
+})
+
+it("marks a noindex site served at the root too", async () => {
+    calls.noindex = true
+    calls.respond = () => new Response("page")
+    const server = await entry()
+
+    const res = await server.fetch(
+        new Request("https://docs.test.invalid/guide"),
+    )
+
+    expect(res.headers.get("x-robots-tag")).toBe("noindex")
+})
+
+it("leaves an indexed site's responses unmarked", async () => {
+    calls.respond = () => new Response("page")
+    const server = await entry()
+
+    const res = await server.fetch(
+        new Request("https://docs.test.invalid/guide"),
+    )
+
+    expect(await res.text()).toBe("page")
+    expect(res.headers.get("x-robots-tag")).toBeNull()
 })

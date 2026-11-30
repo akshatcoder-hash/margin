@@ -72,6 +72,7 @@ Return every required field of `SiteResolution`:
 | `site` | `DocsSite` or `null`. A missing site produces a 404 outside previews; a preview can render an empty, uncacheable page. |
 | `versionSelector` | `"current"`, `{ kind: "commit", sha: string }`, or `{ kind: "preview", shaPrefix: string }`. |
 | `preview` | Boolean indicating preview serving. Keep the request-policy preview decision consistent so all response surfaces receive preview headers. |
+| `noindex` | Optional boolean, default `false`. Set `true` to keep a site out of search results while serving it normally: every response the site serves, from any route, carries `X-Robots-Tag: noindex` and keeps its cache headers. Unlike `preview`, it changes no caching, so purge the site’s cache tag when the flag changes. |
 | `canonicalHost` | Host for a 308 redirect when the request names a different non-local host; `null` disables this redirect. Set only where the deployment should redirect. |
 | `basePath` | `""` for root serving or a prefix such as `"/docs"`, without a trailing slash. Requests outside the prefix redirect with 308; routes receive the prefix-stripped path. |
 | `publicOrigin` | Origin such as `"https://acme.com"`, without a path, or `null` to use the request origin. |

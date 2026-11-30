@@ -7,6 +7,10 @@ Semantic Versioning once a stable public API is published.
 
 ### Added
 
+- `SiteResolution.noindex` keeps a site out of search results while it
+  serves readers as usual: every response the site serves, from any route,
+  carries `X-Robots-Tag: noindex` and keeps its cache headers. It defaults
+  to `false`. See "Resolve a site" in the extensions guide.
 - A page's `<page>.agent.md` sibling is its agent rendition. The `.md` URL,
   `Accept: text/markdown`, `?format=markdown`, `llms-full.txt`, Copy page
   and the MCP server's `read_page` return it in place of the Markdown

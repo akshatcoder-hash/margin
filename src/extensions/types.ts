@@ -25,6 +25,10 @@ export interface SiteResolution {
     versionSelector: VersionSelector
     /** Every response no-store + noindex (previewMiddleware). */
     preview: boolean
+    /** Every response `X-Robots-Tag: noindex`, still cached like any other:
+     * a site that serves its readers but stays out of search results
+     * (unlike `preview`, which also skips the CDN). Default false. */
+    noindex?: boolean
     /** Production hosts only: 308 to this host when it differs from the request host. null = never redirect. */
     canonicalHost: string | null
     /** "" or "/docs" (no trailing slash): every URL this site serves sits

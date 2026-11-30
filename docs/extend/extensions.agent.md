@@ -51,11 +51,12 @@ Deploy the rebuilt application. Verify the temporary probe below, then remove th
 - `resolveSite(request: Request): Promise<SiteResolution>` selects an existing ingested site. `DocsSite` requires `id`, `slug`, `name`, `description`, `repo`, `analyticsEnabled`, and `webmcpEnabled`.
 - `DocsSite.id` is the database site ID. `DocsSite.slug` is the public analytics, cache-tag, and URL identifier. `DocsSite.repo` is `{ owner, name, branch, subdir }` or `null`.
 - `DocsSite.analyticsEnabled: false` suppresses configured site analytics integrations. Display branding is resolved separately from deployment settings and selected docs configuration.
-- `SiteResolution` requires `site`, `versionSelector`, `preview`, `canonicalHost`, `basePath`, and `publicOrigin`; `sharedClientAddress` is optional.
+- `SiteResolution` requires `site`, `versionSelector`, `preview`, `canonicalHost`, `basePath`, and `publicOrigin`; `noindex` and `sharedClientAddress` are optional.
 - `SiteResolution.site` is `DocsSite | null`. A missing site yields a 404 outside previews; previews can render an empty, uncacheable page.
 - `SiteResolution.versionSelector` is `"current" | { kind: "commit"; sha: string } | { kind: "preview"; shaPrefix: string }`.
 - `"current"` follows the active site’s current ready version. Exact-commit selection accepts ready or superseded versions of the deployment’s kind (`preview` or `production`). Preview-prefix selection requires one ready preview match and 1–64 lowercase hexadecimal characters; invalid or ambiguous prefixes select no version.
 - Margin rechecks live site status before serving content. Cached site metadata cannot bypass suspension.
+- `SiteResolution.noindex` defaults to `false`. When `true`, every response the site serves, from any route, carries `X-Robots-Tag: noindex` and keeps its cache headers. It changes no caching, unlike `preview`; purge the site’s cache tag when the flag changes.
 - `SiteResolution.canonicalHost` is a host string or `null`. A different non-local request host redirects with 308 when `canonicalHost` is set.
 - `SiteResolution.basePath` is `""` or a prefix such as `"/docs"` without a trailing slash. The server redirects paths outside the prefix with 308 and strips the prefix before routing.
 - `SiteResolution.publicOrigin` is an origin without a path, or `null` to use the request origin.

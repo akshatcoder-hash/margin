@@ -61,7 +61,7 @@ export const env = createEnv({
         SITE_SLUG: z.string().min(1).default("docs"),
         /** "0" stops production deployments redirecting to SITE_ORIGIN's host. */
         DOCS_CANONICAL_REDIRECT: z.enum(["0", "1"]).default("1"),
-        DOCS_CHAT_MODEL: z.string().min(1).default("openai/gpt-5.6-terra"),
+        DOCS_CHAT_MODEL: z.string().min(1).default("openai/gpt-6.1-terra"),
         /** AI Gateway credential off Vercel; on Vercel the OIDC token works. */
         AI_GATEWAY_API_KEY: z.string().min(1).optional(),
         /** Base URI of the agent-surface link relations (RFC 8288 §2.1.2). */

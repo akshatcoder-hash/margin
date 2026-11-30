@@ -57,7 +57,7 @@ Use search mode to control whether readers get AI answers, ordinary search, or n
 | Setting | Default | Behavior |
 | --- | --- | --- |
 | `x-margin.search.mode` | `ai` | `ai` adds Assistant when Gateway access is available; `static` keeps ordinary search only; `off` also disables the search dialog. |
-| `DOCS_CHAT_MODEL` | `openai/gpt-5.6-terra` | Server environment variable selecting the AI Gateway model slug. |
+| `DOCS_CHAT_MODEL` | `openai/gpt-6.1-terra` | Server environment variable selecting the AI Gateway model slug. |
 | `AI_GATEWAY_API_KEY` | Unset | Gateway credential outside Vercel; Vercel deployments use OIDC instead. |
 
 Choosing `static` or `off` also makes `POST /api/chat` return HTTP `404` when Gateway access is configured. There is no independent dock-enable setting: the layout determines whether the dock appears, and search mode controls whether Assistant is available.

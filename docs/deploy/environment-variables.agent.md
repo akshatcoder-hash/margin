@@ -37,7 +37,7 @@ Configuration uses environment variables and repository commands, not an SDK.
 - `DOCS_INGEST`: ingest control; enum `on`, `off`, `force`, default `on`. `off` skips ingest; `force` replaces an existing key. CLI `--force` overrides `off`.
 - `DOCS_KEEP_VERSIONS`: ingest garbage-collection retention count for other production versions, alongside age-based and protected versions; integer of at least `1`, default `20`.
 - `DOCS_CANONICAL_REDIRECT`: runtime enum `0` or `1`, default `1`. `0` disables production canonical-host redirects. Built-in redirects require `VERCEL_ENV=production` and no base path; previews never redirect.
-- `DOCS_CHAT_MODEL`: runtime AI Gateway model, default `openai/gpt-5.6-terra`.
+- `DOCS_CHAT_MODEL`: runtime AI Gateway model, default `openai/gpt-6.1-terra`.
 - `AI_GATEWAY_API_KEY`: assistant credential required outside Vercel; checked at runtime call time. Without a credential outside Vercel, the assistant is disabled and static search remains available. Vercel can use deployment OIDC with Gateway access.
 - `DOCS_LINK_RELATION_BASE`: runtime discovery link-relation base URI, default `https://github.com/maniculehq/margin/blob/main/docs/link-relations.md#`.
 - `BLOB_READ_WRITE_TOKEN`: optional ingest and garbage-collection credential for Vercel Blob. Without the token, assets and search corpus remain in Postgres within ingest size caps; versions with blobs remain when cleanup cannot safely delete the blobs.

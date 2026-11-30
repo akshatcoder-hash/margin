@@ -36,7 +36,7 @@ Empty strings count as unset in Margin's validated application, database, and in
 | `DOCS_INGEST` | Control ingest | Optional | `on`; accepts `on`, `off`, `force`. `off` skips ingest; `force` replaces an existing key. CLI `--force` overrides `off` | Ingest, including deployment builds; user |
 | `DOCS_KEEP_VERSIONS` | Count of other production versions retained alongside age-based and protected versions | Optional | `20`; integer of at least `1` | Ingest garbage collection; user |
 | `DOCS_CANONICAL_REDIRECT` | Redirect production requests to the configured canonical host | Optional | `1`; accepts `0` or `1`. `0` disables the redirect. Built-in redirects require `VERCEL_ENV=production` and no base path; previews do not redirect | Runtime; user |
-| `DOCS_CHAT_MODEL` | AI Gateway model for Ask AI | Optional | `openai/gpt-5.6-terra` | Runtime; user |
+| `DOCS_CHAT_MODEL` | AI Gateway model for Ask AI | Optional | `openai/gpt-6.1-terra` | Runtime; user |
 | `AI_GATEWAY_API_KEY` | AI Gateway credential | Required for the assistant outside Vercel; Vercel can use deployment OIDC with Gateway access | Unset disables the assistant outside Vercel; static search remains available | Runtime, checked at call time; user |
 | `DOCS_LINK_RELATION_BASE` | Base URI for agent discovery link relations | Optional | `https://github.com/maniculehq/margin/blob/main/docs/link-relations.md#` | Runtime; user |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob storage for large assets, search corpus, and safe blob cleanup | Optional | Assets and corpus remain in Postgres within ingest size caps; versions with blobs are retained if cleanup cannot safely delete them | Ingest and garbage collection; user or storage integration |

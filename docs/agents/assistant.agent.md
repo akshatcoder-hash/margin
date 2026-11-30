@@ -35,7 +35,7 @@ Publish the changed documentation configuration through the site's existing publ
 - `ai` mode falls back to ordinary search and hides Assistant controls without a Gateway credential.
 - Vercel deployments use the deployment's OIDC identity for AI Gateway access; Gateway access must be enabled.
 - Self-hosted deployments use `AI_GATEWAY_API_KEY` in the server environment.
-- `DOCS_CHAT_MODEL` selects an AI Gateway model slug and defaults to `openai/gpt-5.6-terra`.
+- `DOCS_CHAT_MODEL` selects an AI Gateway model slug and defaults to `openai/gpt-6.1-terra`.
 - `static` mode keeps ordinary search only; `off` mode also disables the search dialog.
 - `POST /api/chat` returns HTTP `404` for `static` and `off` configurations when Gateway access is configured.
 - The assistant searches the requesting site's published documentation, scoped to the current locale and product version rather than only the current page.

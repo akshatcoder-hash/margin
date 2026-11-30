@@ -35,6 +35,8 @@ Semantic Versioning once a stable public API is published.
 
 ### Changed
 
+- Ask AI runs on `openai/gpt-6.1-terra` by default instead of
+  `openai/gpt-5.6-terra`. `DOCS_CHAT_MODEL` still overrides it.
 - `<Prompt>` shows its prompt: the text sits in the reading column in
   monospace, selectable, with Copy joined to it and the other actions as an
   Open in row of links. A prompt longer than ten lines scrolls inside the

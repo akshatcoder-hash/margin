@@ -1,6 +1,7 @@
 import { attachDatabasePool } from "@vercel/functions"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { Pool } from "pg"
+import { z } from "zod"
 import { resolveEnv } from "./env"
 import { schema } from "./schema"
 
@@ -10,7 +11,7 @@ import { schema } from "./schema"
  *  that need their own pool (test holders, one-off scripts). */
 export function createDb(
     databaseUrl = resolveEnv().DATABASE_URL,
-    options: { max?: number } = {},
+    options: { max?: number; applicationName?: string } = {},
 ) {
     // Parse the URL client-side and pass individual fields to pg to bypass any
     // URL parsing in the bundled `pg-connection-string`. On Vercel the bundled
@@ -32,7 +33,7 @@ export function createDb(
         // Verify the server certificate. Neon (the Vercel Marketplace
         // default) presents a publicly trusted certificate.
         ssl: !isLocalHost,
-        application_name: "margin",
+        application_name: options.applicationName ?? "margin",
         // Fluid Compute serves many requests per instance and they all draw
         // on this pool, so `max: 1` would turn any slow statement into a
         // failure for every concurrent request on the instance. A small pool
@@ -81,5 +82,91 @@ const db = new Proxy<Db>(drizzle({ client: new Pool() }), {
         return Reflect.has(instance, prop)
     },
 })
+
+let replicaInstance: Db | undefined
+
+/** The replica's own pool, or `db` itself without DATABASE_REPLICA_URL. */
+function replica(): Db {
+    const url = resolveEnv().DATABASE_REPLICA_URL
+    if (!url) return db
+    replicaInstance ??= createDb(url, { applicationName: "margin-replica" })
+    return replicaInstance
+}
+
+// Failures the primary would not share: a standby cancelling a query that
+// conflicts with recovery (40001, 40P01), and a replica or its pooler that
+// cannot be reached (the 08 connection-exception class, 57P03, 57P01,
+// 53300, socket errors before Postgres answers, and pg-pool's dial timeout,
+// which carries no code). Drizzle wraps a query's pg error in `.cause`.
+const replicaFailure = z.union([
+    z.object({ code: z.string() }),
+    z.object({
+        message: z.literal("Connection terminated due to connection timeout"),
+    }),
+])
+const replicaError = z.union([
+    z.object({ cause: replicaFailure }),
+    replicaFailure,
+])
+const UNAVAILABLE_CODES = new Set([
+    "40001",
+    "40P01",
+    "57P03",
+    "57P01",
+    "53300",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "EPIPE",
+])
+
+/**
+ * Run a read of rows that never change once written (a content version's
+ * pages, assets and artifacts, keyed by its id) on the replica, and on the
+ * primary instead whenever the replica cannot answer it as the primary would:
+ *
+ * - `missing(result)` is true: a version published a moment ago may not have
+ *   reached the replica yet, and caching its empty read would serve a blank
+ *   version until the cache dropped it;
+ * - the replica is unreachable or cancelled the read for recovery;
+ * - every replica connection of this instance is busy, so the read would
+ *   queue behind others rather than answer as fast as the primary.
+ *
+ * Without DATABASE_REPLICA_URL it runs on the primary. Never for a read of
+ * anything mutable (a site's status or current version): the replica can be
+ * behind.
+ */
+export async function readOnReplica<T>(
+    work: (client: Db) => Promise<T>,
+    missing: (result: T) => boolean,
+): Promise<T> {
+    const client = replica()
+    const pool = client.$client
+    if (
+        client === db ||
+        (pool.idleCount === 0 && pool.totalCount >= (pool.options.max ?? 10))
+    ) {
+        return work(db)
+    }
+    let result: T
+    try {
+        result = await work(client)
+    } catch (error) {
+        const parsed = replicaError.safeParse(error)
+        if (!parsed.success) throw error
+        const failure = "cause" in parsed.data ? parsed.data.cause : parsed.data
+        if (
+            "code" in failure &&
+            !failure.code.startsWith("08") &&
+            !UNAVAILABLE_CODES.has(failure.code)
+        ) {
+            throw error
+        }
+        return work(db)
+    }
+    return missing(result) ? work(db) : result
+}
 
 export { db, schema }

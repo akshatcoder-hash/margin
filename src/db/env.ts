@@ -11,6 +11,10 @@ export function resolveEnv() {
             // Direct (non-pooled) connection for migrations; unset means the
             // pooled URL is used for those too.
             DATABASE_URL_UNPOOLED: z.string().min(1).optional(),
+            // A read replica of DATABASE_URL (a hot standby or its pooler).
+            // Unset means every read goes to DATABASE_URL. Only reads keyed
+            // by an immutable content version use it (readOnReplica).
+            DATABASE_REPLICA_URL: z.string().min(1).optional(),
             // Per-instance pg pool size. Unset means 2: small enough that a
             // fleet of warm serverless instances stays inside a pooler's
             // connection budget.
@@ -29,6 +33,7 @@ export function resolveEnv() {
             DATABASE_URL_UNPOOLED:
                 process.env.DATABASE_URL_UNPOOLED ||
                 process.env.POSTGRES_URL_NON_POOLING,
+            DATABASE_REPLICA_URL: process.env.DATABASE_REPLICA_URL,
             DATABASE_POOL_MAX: process.env.DATABASE_POOL_MAX,
         },
         emptyStringAsUndefined: true,

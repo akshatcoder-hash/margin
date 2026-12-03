@@ -39,6 +39,11 @@ Semantic Versioning once a stable public API is published.
 
 ### Changed
 
+- Ingest compares a page's source, compiled rendition and agent rendition
+  with the served version's by SHA-256 instead of MD5 when it decides
+  whether the page's last-modified date carries forward. An unchanged page
+  keeps its date across the switch. The database needs PostgreSQL 11 or
+  later for `sha256()`.
 - Ask AI runs on `openai/gpt-6.1-terra` by default instead of
   `openai/gpt-5.6-terra`. `DOCS_CHAT_MODEL` still overrides it.
 - `<Prompt>` shows its prompt: the text sits in the reading column in

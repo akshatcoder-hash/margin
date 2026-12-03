@@ -251,50 +251,63 @@ describe("an agent rendition over the page size limit", () => {
     })
 })
 
-// An empty `.agent.md` replaces the page's agent body with nothing, so adding
-// one is a change: the page's date must move, as for any other rendition.
-describe.skipIf(!hasDocsDb)("an empty agent rendition added later", () => {
-    const emptySiteId = randomUUID()
+// A served page keeps its date while its source, compiled rendition and agent
+// rendition stay the same, and takes the new version's date when any of them
+// changes. Ingest compares a digest of the stored version with one of the
+// incoming files, so both sides must hash the same way.
+describe.skipIf(!hasDocsDb)("page dates across versions", () => {
+    const siteIds: string[] = []
     afterAll(async () => {
-        await db
-            .delete(schema.docsSite)
-            .where(eq(schema.docsSite.id, emptySiteId))
+        for (const id of siteIds)
+            await db.delete(schema.docsSite).where(eq(schema.docsSite.id, id))
     })
 
-    it("dates the page by the version that added it", async () => {
+    const page = {
+        path: "guide.mdx",
+        kind: "text" as const,
+        content: "---\ntitle: Guide\n---\n\nBody — naïve café, 文档.\n",
+    }
+    const rendition = (body: string) => ({
+        path: "guide.agent.md",
+        kind: "text" as const,
+        content: body,
+    })
+    const first = new Date("2026-01-01T00:00:00.000Z")
+    const second = new Date("2026-03-01T00:00:00.000Z")
+
+    // Serves `versions` in order on a new site and returns the guide's row.
+    async function serve(
+        versions: ReadonlyArray<{
+            files: ReadonlyArray<{
+                path: string
+                kind: "text"
+                content: string
+            }>
+            at: Date
+        }>,
+    ) {
         const { compileDocs } = await import("../src/ingest/compile")
         const { persistDocsVersion } = await import("../src/ingest/persist")
         const { buildSearchCorpus } = await import("../src/ingest/assets")
+        const siteId = randomUUID()
+        siteIds.push(siteId)
         await db.insert(schema.docsSite).values({
-            id: emptySiteId,
-            slug: `rendition-empty-${emptySiteId}`,
-            name: "Empty Rendition",
+            id: siteId,
+            slug: `rendition-dates-${siteId}`,
+            name: "Rendition Dates",
             analyticsMode: "off",
             status: "active",
         })
-        const page = {
-            path: "guide.mdx",
-            kind: "text" as const,
-            content: "---\ntitle: Guide\n---\n\nBody.\n",
-        }
-        const empty = {
-            path: "guide.agent.md",
-            kind: "text" as const,
-            content: "",
-        }
-        const added = new Date("2026-03-01T00:00:00.000Z")
-        for (const [seq, versionFiles, at] of [
-            [1, [page], new Date("2026-01-01T00:00:00.000Z")],
-            [2, [page, empty], added],
-        ] as const) {
-            const result = await compileDocs([...versionFiles])
-            if (!result.ok) throw new Error("empty fixture failed to compile")
+        for (const [index, version] of versions.entries()) {
+            const seq = index + 1
+            const result = await compileDocs([...version.files])
+            if (!result.ok) throw new Error("dates fixture failed to compile")
             const persisted = await persistDocsVersion({
-                siteId: emptySiteId,
-                commitSha: `empty-rendition-${seq}`,
+                siteId,
+                commitSha: `rendition-dates-${seq}`,
                 kind: "production",
                 seq,
-                headCommittedAt: at,
+                headCommittedAt: version.at,
                 pages: result.pages,
                 metas: result.metas,
                 openapiDocuments: result.openapiDocuments,
@@ -333,11 +346,46 @@ describe.skipIf(!hasDocsDb)("an empty agent rendition added later", () => {
             )
             .where(
                 and(
-                    eq(schema.docsSite.id, emptySiteId),
+                    eq(schema.docsSite.id, siteId),
                     eq(schema.docsPage.path, "guide.mdx"),
                 ),
             )
+        return row
+    }
+
+    it("keeps the date of a page whose files did not change", async () => {
+        const files = [page, rendition("# Guide\n\nAgent body — 文档.\n")]
+        const row = await serve([
+            { files, at: first },
+            { files, at: second },
+        ])
+        expect(row?.agentMarkdown).toContain("Agent body")
+        expect(row?.lastModified.toISOString()).toBe(first.toISOString())
+    }, 120_000)
+
+    it("moves the date when only the agent rendition changed", async () => {
+        const row = await serve([
+            {
+                files: [page, rendition("# Guide\n\nOld agent body.\n")],
+                at: first,
+            },
+            {
+                files: [page, rendition("# Guide\n\nNew agent body.\n")],
+                at: second,
+            },
+        ])
+        expect(row?.agentMarkdown).toContain("New agent body")
+        expect(row?.lastModified.toISOString()).toBe(second.toISOString())
+    }, 120_000)
+
+    // An empty `.agent.md` replaces the page's agent body with nothing, so
+    // adding one is a change: no rendition (null) differs from an empty one.
+    it("moves the date when an empty agent rendition is added", async () => {
+        const row = await serve([
+            { files: [page], at: first },
+            { files: [page, rendition("")], at: second },
+        ])
         expect(row?.agentMarkdown).toBe("")
-        expect(row?.lastModified.toISOString()).toBe(added.toISOString())
+        expect(row?.lastModified.toISOString()).toBe(second.toISOString())
     }, 120_000)
 })

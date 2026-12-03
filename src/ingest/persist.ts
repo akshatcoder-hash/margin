@@ -288,15 +288,15 @@ export async function persistDocsVersion(
             ? await tx
                   .select({
                       path: schema.docsPage.path,
-                      sourceMd5: sql<string>`md5(${schema.docsPage.source})`,
+                      sourceSha256: sql<string>`encode(sha256(convert_to(${schema.docsPage.source}, 'UTF8')), 'hex')`,
                       // The compiled rendition changes when an imported
                       // snippet does even though the page source does not.
-                      renditionMd5: sql<string>`md5(${schema.docsPage.processedMarkdown})`,
+                      renditionSha256: sql<string>`encode(sha256(convert_to(${schema.docsPage.processedMarkdown}, 'UTF8')), 'hex')`,
                       // So does the agent rendition, edited on its own. null
                       // (no rendition) stays apart from an empty one.
-                      agentMd5: sql<
+                      agentSha256: sql<
                           string | null
-                      >`md5(${schema.docsPage.agentMarkdown})`,
+                      >`encode(sha256(convert_to(${schema.docsPage.agentMarkdown}, 'UTF8')), 'hex')`,
                       lastModified: schema.docsPage.lastModified,
                   })
                   .from(schema.docsPage)
@@ -452,18 +452,18 @@ export async function persistDocsVersion(
                         lastModified:
                             input.pageDates?.get(page.path) ??
                             (previous &&
-                            previous.sourceMd5 ===
-                                createHash("md5")
+                            previous.sourceSha256 ===
+                                createHash("sha256")
                                     .update(page.source, "utf8")
                                     .digest("hex") &&
-                            previous.renditionMd5 ===
-                                createHash("md5")
+                            previous.renditionSha256 ===
+                                createHash("sha256")
                                     .update(page.processedMarkdown, "utf8")
                                     .digest("hex") &&
-                            previous.agentMd5 ===
+                            previous.agentSha256 ===
                                 (page.agentMarkdown === null
                                     ? null
-                                    : createHash("md5")
+                                    : createHash("sha256")
                                           .update(page.agentMarkdown, "utf8")
                                           .digest("hex"))
                                 ? previous.lastModified

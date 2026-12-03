@@ -86,7 +86,7 @@
         "sharp": "^0.35.5",
         "tailwind-merge": "^3.7.0",
         "unist-util-visit": "^5.2.0",
-        "vite": "^8.3.6",
+        "vite": "^8.4.0",
         "zod": "^4.6.7"
     },
     "devDependencies": {
@@ -121,7 +121,7 @@
         "rehype-katex": "^7.0.1",
         "remark-math": "^6.0.0",
         "remark-smartypants": "^3.0.3",
-        "rolldown": "~1.2.16",
+        "rolldown": "~1.3.4",
         "shiki": "^4.6.0",
         "subset-font": "^2.9.0",
         "tailwindcss": "^4.3.4",

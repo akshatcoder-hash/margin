@@ -1,6 +1,6 @@
 # Configure analytics integrations
 
-Sites [hosted on Manicule](/deploy/manicule) also get agent traffic and AI-citation analytics in Manicule, free, with no limits and nothing to install, showing which crawlers and coding agents read pages, which ChatGPT, Claude, and Perplexity answers cite your docs, and how often assistants recommend them.
+Sites [hosted on Manicule](/deploy/manicule) also get agent traffic and AI-citation analytics in Manicule, free, with no limits and nothing to install, showing which crawlers and coding agents read pages, which ChatGPT, Claude, and Gemini answers cite your docs, and how often assistants recommend them.
 
 Configure browser analytics through the top-level `integrations` object in `docs.json` and enable page feedback separately. Use this when deploying provider identifiers or checking whether a page vote was accepted and stored.
 

@@ -189,6 +189,11 @@ export const docsPage = pgTable(
          * is unchanged; else the built HEAD's commit date.
          */
         lastModified: timestamp("last_modified", { mode: "date" }).notNull(),
+        /**
+         * The lastModified of the version that began serving this path,
+         * carried forward by path: JSON-LD `datePublished`.
+         */
+        publishedAt: timestamp("published_at", { mode: "date" }).notNull(),
     },
     (table) => [
         uniqueIndex("docs_page_version_path_uidx").on(

@@ -30,6 +30,7 @@ export interface PageSeo {
     siteName: string
     language: string
     lastModified: string
+    publishedAt: string
     imageUrl: string
     imageAlt: string
     alternates: PageSeoAlternate[]
@@ -177,6 +178,7 @@ export function buildPageSeo(input: {
         input.ctx.seo.language ??
         "en"
     const lastModified = input.page.data.lastModified.toISOString()
+    const publishedAt = input.page.data.publishedAt.toISOString()
 
     const pageProvenance = input.page.data.frontmatter.provenance
     const configuredProvenance = input.ctx.seo.provenance
@@ -324,6 +326,7 @@ export function buildPageSeo(input: {
                 url: canonical,
                 name: input.page.data.pageTitle,
                 ...(description ? { description } : {}),
+                datePublished: publishedAt,
                 dateModified: lastModified,
                 inLanguage: language,
                 isPartOf: { "@id": websiteId },
@@ -336,10 +339,13 @@ export function buildPageSeo(input: {
                 headline: input.page.data.pageTitle,
                 ...(description ? { description } : {}),
                 url: canonical,
+                datePublished: publishedAt,
                 dateModified: lastModified,
                 inLanguage: language,
                 mainEntityOfPage: { "@id": webpageId },
                 isPartOf: { "@id": websiteId },
+                // Docs speak for the site that publishes them.
+                author: { "@id": publisherId },
                 publisher: { "@id": publisherId },
                 image: { "@id": imageId },
                 ...(provenance
@@ -365,6 +371,7 @@ export function buildPageSeo(input: {
         siteName,
         language,
         lastModified,
+        publishedAt,
         imageUrl: input.imageUrl,
         imageAlt: input.page.data.pageTitle,
         alternates: input.alternates ?? [],

@@ -210,6 +210,7 @@ export interface DocsPageData {
     description?: string
     icon?: string
     lastModified: Date
+    publishedAt: Date
     sourcePath: string
     servedUrl: string
     hidden: boolean
@@ -273,6 +274,7 @@ function buildPageData(
         description: string | null
         icon: string | null
         lastModified: Date
+        publishedAt: Date
         servedUrl: string
         hidden: boolean | null
         frontmatter: unknown
@@ -287,6 +289,7 @@ function buildPageData(
         description: row.description ?? undefined,
         icon: row.icon ?? undefined,
         lastModified: row.lastModified,
+        publishedAt: row.publishedAt,
         sourcePath: row.path,
         servedUrl: row.servedUrl,
         hidden: row.hidden === true,
@@ -478,6 +481,7 @@ interface VersionPageRow {
     description: string | null
     icon: string | null
     lastModified: Date
+    publishedAt: Date
 }
 /**
  * Every light page row + meta row of one version (all locales and version
@@ -528,6 +532,7 @@ const versionContent = new LRUCache<
                             description: schema.docsPage.description,
                             icon: schema.docsPage.icon,
                             lastModified: schema.docsPage.lastModified,
+                            publishedAt: schema.docsPage.publishedAt,
                         })
                         .from(schema.docsPage)
                         .where(
@@ -1645,6 +1650,7 @@ export async function resolvePage(
                       description: schema.docsPage.description,
                       icon: schema.docsPage.icon,
                       lastModified: schema.docsPage.lastModified,
+                      publishedAt: schema.docsPage.publishedAt,
                   })
                   .from(schema.docsPage)
                   .where(

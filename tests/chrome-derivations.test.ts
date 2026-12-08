@@ -62,6 +62,7 @@ async function seedSite(input: {
                     structuredData: { headings: [], contents: [] },
                     toc: [],
                     lastModified: new Date("2026-09-01T00:00:00.000Z"),
+                    publishedAt: new Date("2026-09-01T00:00:00.000Z"),
                 })),
             )
         if (input.metas?.length)

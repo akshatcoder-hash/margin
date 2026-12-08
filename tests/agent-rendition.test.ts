@@ -338,6 +338,7 @@ describe.skipIf(!hasDocsDb)("page dates across versions", () => {
             .select({
                 agentMarkdown: schema.docsPage.agentMarkdown,
                 lastModified: schema.docsPage.lastModified,
+                publishedAt: schema.docsPage.publishedAt,
             })
             .from(schema.docsPage)
             .innerJoin(
@@ -376,6 +377,31 @@ describe.skipIf(!hasDocsDb)("page dates across versions", () => {
         ])
         expect(row?.agentMarkdown).toContain("New agent body")
         expect(row?.lastModified.toISOString()).toBe(second.toISOString())
+    }, 120_000)
+
+    it("keeps the publish date when the page changes", async () => {
+        const row = await serve([
+            { files: [page], at: first },
+            {
+                files: [{ ...page, content: `${page.content}\nEdited.\n` }],
+                at: second,
+            },
+        ])
+        expect(row?.lastModified.toISOString()).toBe(second.toISOString())
+        expect(row?.publishedAt.toISOString()).toBe(first.toISOString())
+    }, 120_000)
+
+    it("publishes a page on the version that first serves its path", async () => {
+        const home = {
+            path: "index.mdx",
+            kind: "text" as const,
+            content: "---\ntitle: Home\n---\n\nWelcome.\n",
+        }
+        const row = await serve([
+            { files: [home], at: first },
+            { files: [home, page], at: second },
+        ])
+        expect(row?.publishedAt.toISOString()).toBe(second.toISOString())
     }, 120_000)
 
     // An empty `.agent.md` replaces the page's agent body with nothing, so

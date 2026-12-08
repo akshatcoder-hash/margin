@@ -393,6 +393,7 @@ export const Route = createFileRoute("/$")({
                     }
                 })(),
             },
+            { property: "article:published_time", content: seo.publishedAt },
             { property: "article:modified_time", content: seo.lastModified },
             { name: "twitter:card", content: "summary_large_image" },
             { name: "twitter:title", content: seo.title },

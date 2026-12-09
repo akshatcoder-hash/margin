@@ -5,13 +5,13 @@ import { db, schema } from "@/db"
 import { recordFeedback } from "@/lib/agent-feedback"
 import { hasDocsDb } from "./context"
 
-/** Sentry is the telemetry boundary; a failed insert reports through it. */
-const sentryExceptions = vi.hoisted((): unknown[] => [])
-vi.mock("@sentry/tanstackstart-react", async (importOriginal) => ({
-    ...(await importOriginal<typeof import("@sentry/tanstackstart-react")>()),
+/** captureException is the telemetry boundary; a failed insert reports
+ *  through it. */
+const reported = vi.hoisted((): unknown[] => [])
+vi.mock("@/instrument", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/instrument")>()),
     captureException: (error: unknown) => {
-        sentryExceptions.push(error)
-        return "event-id"
+        reported.push(error)
     },
 }))
 
@@ -24,7 +24,7 @@ describe.skipIf(!hasDocsDb)("recordFeedback → docs_agent_feedback", () => {
     let siteId: string
 
     beforeEach(async () => {
-        sentryExceptions.length = 0
+        reported.length = 0
         siteId = randomUUID()
         await db.insert(schema.docsSite).values({
             id: siteId,
@@ -169,7 +169,7 @@ describe.skipIf(!hasDocsDb)("recordFeedback → docs_agent_feedback", () => {
     })
 
     // A host naming no site serves the placeholder site, whose empty id
-    // failed the site foreign key and paged Sentry on every submission.
+    // failed the site foreign key and was reported on every submission.
     it("drops feedback for the placeholder site without reporting", async () => {
         await recordFeedback(
             {
@@ -190,6 +190,6 @@ describe.skipIf(!hasDocsDb)("recordFeedback → docs_agent_feedback", () => {
             { url: "/guides/install", kind: "outdated", message: "Stale." },
         )
 
-        expect(sentryExceptions).toEqual([])
+        expect(reported).toEqual([])
     })
 })

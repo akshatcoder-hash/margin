@@ -5,7 +5,8 @@
  * every step with that value as DOCS_CONTENT_SHA, so the ingest writes and
  * the Vite build bakes the same version even without git metadata:
  *
- *   icons:build → db:migrate → vite build → bundle budget → ingest
+ *   icons:build → db:migrate → vite build → source maps → bundle budget →
+ *   ingest
  *
  * Stops at the first failing step with its exit code: a docs tree that fails
  * validation never deploys. Ingest runs last because a production ingest
@@ -41,6 +42,7 @@ const steps = [
     ["scripts/build-icon-map.ts"],
     ["scripts/db-migrate.ts"],
     ["x", "vite", "build"],
+    ["scripts/upload-sourcemaps.ts"],
     ["x", "vitest", "run", "tests/bundle-budget.test.ts"],
     ["scripts/ingest.ts"],
 ]

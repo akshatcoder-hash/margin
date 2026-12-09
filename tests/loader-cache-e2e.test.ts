@@ -263,8 +263,9 @@ describe.skipIf(!runnable)("docs page loader cache", () => {
         child = spawn("node", [SERVER_ENTRY], {
             env: {
                 ...process.env,
-                // A developer's DSN must not file local runs as production.
-                SENTRY_DSN: "",
+                // A developer's PostHog key must not file local runs' errors and
+                // traces as production.
+                POSTHOG_KEY: "",
                 PORT: String(port),
                 SITE_SLUG: SITE_SLUG,
                 // Only the external answer stream is replaced in the browser.

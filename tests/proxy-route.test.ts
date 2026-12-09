@@ -1,6 +1,5 @@
 import type { LookupAddress, LookupAllOptions } from "node:dns"
 import { createServer, type IncomingHttpHeaders } from "node:http"
-import * as Sentry from "@sentry/tanstackstart-react"
 import {
     afterAll,
     afterEach,
@@ -17,11 +16,12 @@ import {
  * forwards. Name resolution is the external boundary: `api.acme.test`
  * resolves to loopback, where a real HTTP server stands in for the tenant's
  * API. The site and its spec are DB-backed and mocked, as in spec-route.
- * Sentry runs for real (its transport points at a closed port), because its
- * fetch instrumentation adds headers below the route's own.
+ * Tracing runs for real (its exporter points at a closed port), so a trace
+ * the request runs in could reach the outbound call's headers.
  */
 vi.hoisted(() => {
-    vi.stubEnv("SENTRY_DSN", "http://public@127.0.0.1:9/1")
+    vi.stubEnv("POSTHOG_KEY", "phc_proxy_route_test")
+    vi.stubEnv("POSTHOG_HOST", "http://127.0.0.1:9")
 })
 
 vi.mock("node:dns", async (importOriginal) => {
@@ -163,14 +163,17 @@ afterEach(async () => {
     closers = []
 })
 afterAll(async () => {
-    await Sentry.close(0)
+    // The exporter's closed port refuses the final batch.
+    await globalThis.__frameworkTracerProvider
+        ?.shutdown()
+        .catch(() => undefined)
     vi.unstubAllEnvs()
 })
 
-// Sentry first, as the server entry does; then load the real route during
+// Tracing first, as the server entry does; then load the real route during
 // module setup, so a cold import cannot time out a request assertion.
-const { initSentry } = await import("@/instrument-sentry")
-initSentry()
+const { startTracing, tracer } = await import("@/instrument")
+startTracing()
 const { Route } = await import("@/routes/api/proxy")
 
 async function proxy(
@@ -214,23 +217,36 @@ const admitLoopback = () =>
 describe("API playground proxy", () => {
     it("forwards only the headers the playground sends and the spec declares", async () => {
         admitLoopback()
-        expect(Sentry.getClient()).toBeDefined()
-        const response = await proxy(`${origin}/payments`, {
-            headers: {
-                authorization: "Bearer reader-token",
-                "x-api-key": "reader-key",
-                "x-request-id": "req-1",
-                "user-agent": "reader-browser",
-                "x-vercel-oidc-token": "deployment-oidc-token",
-                "cf-connecting-ip": "203.0.113.9",
-                "x-forwarded-for": "203.0.113.9",
-                "x-real-ip": "203.0.113.9",
-                cookie: "docs_session=visitor",
-                referer: "https://acme.docs.test/api-reference",
-                "x-undeclared": "nope",
+        // Inside a sampled request span, as server.ts runs the route.
+        const { recording, response } = await tracer().startActiveSpan(
+            "GET other",
+            async (span) => {
+                try {
+                    return {
+                        recording: span.isRecording(),
+                        response: await proxy(`${origin}/payments`, {
+                            headers: {
+                                authorization: "Bearer reader-token",
+                                "x-api-key": "reader-key",
+                                "x-request-id": "req-1",
+                                "user-agent": "reader-browser",
+                                "x-vercel-oidc-token": "deployment-oidc-token",
+                                "cf-connecting-ip": "203.0.113.9",
+                                "x-forwarded-for": "203.0.113.9",
+                                "x-real-ip": "203.0.113.9",
+                                cookie: "docs_session=visitor",
+                                referer: "https://acme.docs.test/api-reference",
+                                "x-undeclared": "nope",
+                            },
+                        }),
+                    }
+                } finally {
+                    span.end()
+                }
             },
-        })
+        )
 
+        expect(recording).toBe(true)
         expect(response.status).toBe(200)
         expect(await response.json()).toEqual({ ok: true })
         expect(received).toHaveLength(1)
@@ -249,7 +265,8 @@ describe("API playground proxy", () => {
             "x-real-ip",
             "referer",
             "x-undeclared",
-            "sentry-trace",
+            "traceparent",
+            "tracestate",
             "baggage",
         ])
             expect(headers).not.toHaveProperty(name)
@@ -344,7 +361,7 @@ describe("API playground proxy", () => {
     })
 
     // Regression: an unencodable cookie threw out of the handler (a 500 and
-    // a Sentry event) instead of refusing the request.
+    // a reported error) instead of refusing the request.
     it("refuses a cookie parameter that is not a header value", async () => {
         const response = await proxy(`${origin}/payments`, {
             cookie: "a=1\r\nX: y",

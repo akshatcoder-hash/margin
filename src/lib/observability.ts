@@ -14,6 +14,7 @@ import {
     surfaceOf,
     visitorId,
 } from "@/types/telemetry"
+import { scrubException } from "@/types/telemetry-scrub"
 import {
     aiReferral,
     browserCheck,
@@ -43,6 +44,9 @@ export function posthogClient(): PostHog | undefined {
         // dropped events over ~50s of billed background retrying per request.
         requestTimeout: 3_000,
         fetchRetryCount: 0,
+        // Errors (instrument.ts) are redacted before they leave; analytics
+        // events pass through as deliver() built them.
+        beforeSend: scrubException,
     })
     return globalThis.__frameworkPostHogClient
 }

@@ -1,11 +1,11 @@
 /**
- * The custom server entry (src/server.ts). A page render that throws is
- * captured after the request span may already have ended (so the spanEnd
- * flush hook has run): the entry must hand Vercel a drain for that event
- * before the error leaves the handler, or a frozen instance drops it. It
- * also places every request under the site's base path before the handler
- * runs; tests/base-path-e2e.test.ts proves that against the built server,
- * and the cases here cover what the default extension cannot produce.
+ * The custom server entry (src/server.ts). Each request runs in its span; a
+ * page render that throws is reported with its request, which the start
+ * middlewares never see, and a sampled span's end hands Vercel the drain
+ * that sends it. It also places every request under the site's base path
+ * before the handler runs; tests/base-path-e2e.test.ts proves that against
+ * the built server, and the cases here cover what the default extension
+ * cannot produce.
  */
 import { afterEach, expect, it, vi } from "vitest"
 import type { SiteResolution } from "@/extensions/types"
@@ -16,8 +16,12 @@ const calls = vi.hoisted(() => {
     const scheduled: unknown[] = []
     const drained = Promise.resolve()
     const seen: { path: string; prefixed: string }[] = []
+    const captured: { error: unknown; url: string | undefined }[] = []
     return {
         events,
+        captured,
+        // Whether the request span's sampler keeps it.
+        sampled: true,
         drained,
         scheduled,
         seen,
@@ -72,27 +76,41 @@ vi.mock("#docs-extensions", () => ({
         telemetry: {},
     },
 }))
-vi.mock("@sentry/tanstackstart-react", () => ({
-    captureException: () => calls.events.push("capture"),
-    wrapFetchWithSentry: (wrapped: unknown) => wrapped,
-}))
+
 vi.mock("@vercel/functions", () => ({
     waitUntil: (promise: unknown) => {
         calls.events.push("waitUntil")
         calls.scheduled.push(promise)
     },
 }))
-vi.mock("../src/instrument-sentry", () => ({
-    initSentry: () => {},
-    flushTelemetry: () => {
-        calls.events.push("flush")
-        return calls.drained
-    },
-}))
+// A real tracer whose sampler each case picks, not the global provider.
+vi.mock("../src/instrument", async () => {
+    const { AlwaysOffSampler, AlwaysOnSampler, BasicTracerProvider } =
+        await import("@opentelemetry/sdk-trace-base")
+    const kept = new BasicTracerProvider({ sampler: new AlwaysOnSampler() })
+    const dropped = new BasicTracerProvider({ sampler: new AlwaysOffSampler() })
+    return {
+        startTracing: () => {},
+        withRequestReports: <T>(callback: () => T): T => callback(),
+        tracer: () => (calls.sampled ? kept : dropped).getTracer("test"),
+        captureException: (error: unknown, context?: { request?: Request }) => {
+            calls.events.push("capture")
+            calls.captured.push({ error, url: context?.request?.url })
+        },
+        flushTelemetry: () => {
+            calls.events.push("flush")
+            return calls.drained
+        },
+    }
+})
 
-afterEach(() => {
+afterEach(async () => {
+    // A drain one case scheduled must not land in the next case's events.
+    await Promise.all(calls.scheduled)
     calls.events.length = 0
     calls.scheduled.length = 0
+    calls.captured.length = 0
+    calls.sampled = true
     calls.seen.length = 0
     calls.basePath = ""
     calls.noindex = false
@@ -104,13 +122,48 @@ afterEach(() => {
 
 const entry = async () => (await import("../src/server")).default
 
-it("schedules a telemetry drain for a captured page error before rethrowing", async () => {
+it("reports a page render's error with its request before rethrowing", async () => {
     const server = await entry()
     await expect(
         server.fetch(new Request("https://docs.test.invalid/guide")),
     ).rejects.toThrow("render failed")
-    expect(calls.events).toEqual(["render", "capture", "flush", "waitUntil"])
-    expect(calls.scheduled).toEqual([calls.drained])
+    expect(calls.events).toEqual(["render", "capture", "waitUntil"])
+    expect(calls.captured).toEqual([
+        {
+            error: expect.objectContaining({ message: "render failed" }),
+            url: "https://docs.test.invalid/guide",
+        },
+    ])
+})
+
+it("drains telemetry after a sampled request span ends", async () => {
+    calls.respond = () => new Response("page")
+    const server = await entry()
+    const res = await server.fetch(
+        new Request("https://docs.test.invalid/guide"),
+    )
+    expect(await res.text()).toBe("page")
+    expect(calls.events).toEqual(["render", "waitUntil"])
+
+    await Promise.all(calls.scheduled)
+    expect(calls.events).toEqual(["render", "waitUntil", "flush"])
+})
+
+it("keeps the function alive no longer for a span the sampler left out", async () => {
+    calls.sampled = false
+    calls.respond = () => new Response("page")
+    const server = await entry()
+    await server.fetch(new Request("https://docs.test.invalid/guide"))
+    expect(calls.events).toEqual(["render"])
+})
+
+it("traces no Vercel health check", async () => {
+    calls.respond = () => new Response("ok")
+    const server = await entry()
+    await server.fetch(new Request("https://docs.test.invalid/_vercel/ping"))
+    // Sampled like any request (the case above drains), yet no span: no
+    // drain is scheduled.
+    expect(calls.events).toEqual(["render"])
 })
 
 it("places the extension's short-circuits behind the base path", async () => {

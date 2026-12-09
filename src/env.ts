@@ -28,8 +28,9 @@ function rejectInvalid(
 
 /**
  * Every setting is optional except the database (src/db/env.ts) and, off
- * Vercel, SITE_ORIGIN. Unset integrations stay off: no Sentry without a DSN,
- * no PostHog without a key, and the assistant only when an AI Gateway
+ * Vercel, SITE_ORIGIN. Unset integrations stay off: no PostHog analytics,
+ * error tracking or traces without a key, no source-map upload without
+ * the HOG_* pair, and the assistant only when an AI Gateway
  * credential resolves.
  */
 export const env = createEnv({
@@ -77,12 +78,13 @@ export const env = createEnv({
         GITHUB_TOKEN: z.string().min(1).optional(),
         POSTHOG_KEY: z.string().min(1).optional(),
         POSTHOG_HOST: z.string().url().default("https://us.i.posthog.com"),
-        SENTRY_DSN: z.string().min(1).optional(),
-        SENTRY_ORG: z.string().min(1).optional(),
-        SENTRY_PROJECT: z.string().min(1).optional(),
-        SENTRY_AUTH_TOKEN: z.string().min(1).optional(),
-        SENTRY_ENVIRONMENT: z.string().min(1).optional(),
-        SENTRY_RELEASE: z.string().min(1).optional(),
+        /** Build only: a PostHog personal API key with
+         * error_tracking:write and the project POSTHOG_KEY reports to.
+         * With both set, the build uploads the server's source maps
+         * (scripts/upload-sourcemaps.ts). The hog CLI reads them, and
+         * HOG_HOST for a region other than US Cloud. */
+        HOG_PERSONAL_API_KEY: z.string().min(1).optional(),
+        HOG_PROJECT_ID: z.string().min(1).optional(),
         NITRO_PRESET: z.string().min(1).default("vercel"),
         // Dev server port (vite ignores PORT itself; vite.config.ts forwards
         // this as server.port).

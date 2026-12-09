@@ -36,8 +36,9 @@ describe.skipIf(!runnable)("site stylesheet hooks and inherited URLs", () => {
         child = spawn("node", [SERVER_ENTRY], {
             env: {
                 ...process.env,
-                // A developer's DSN must not file local runs as production.
-                SENTRY_DSN: "",
+                // A developer's PostHog key must not file local runs' errors and
+                // traces as production.
+                POSTHOG_KEY: "",
                 PORT: String(address.port),
                 SITE_SLUG: "site-css",
                 SITE_ORIGIN: baseUrl,

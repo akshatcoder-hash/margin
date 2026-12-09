@@ -152,10 +152,25 @@ it.runIf(REQUIRE_BUILD)("finds the function output to budget", () => {
 })
 
 describe.skipIf(!existsSync(FUNCTION_DIR))("server function cold start", () => {
-    it("bundles Sentry instead of tracing hundreds of loose files", () => {
-        expect(existsSync(join(FUNCTION_DIR, "node_modules/@sentry"))).toBe(
-            false,
+    it("bundles the tracer instead of tracing loose OpenTelemetry files", () => {
+        // Positive control: the tracer's exporter (src/instrument.ts) is in
+        // the function's own chunks.
+        const chunks = readdirSync(FUNCTION_DIR, {
+            recursive: true,
+            encoding: "utf8",
+        }).filter(
+            (file) => file.endsWith(".mjs") && !file.includes("node_modules"),
         )
+        expect(
+            chunks.some((file) =>
+                readFileSync(join(FUNCTION_DIR, file), "utf8").includes(
+                    "/i/v1/traces",
+                ),
+            ),
+        ).toBe(true)
+        expect(
+            existsSync(join(FUNCTION_DIR, "node_modules/@opentelemetry")),
+        ).toBe(false)
     })
 
     it("keeps single-route libraries off the first request's import graph", () => {

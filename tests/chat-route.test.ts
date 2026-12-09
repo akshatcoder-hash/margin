@@ -14,7 +14,6 @@ import { z } from "zod"
 import { hasDocsDb } from "./context"
 
 vi.hoisted(() => {
-    vi.stubEnv("SENTRY_DSN", "")
     vi.stubEnv("AI_GATEWAY_API_KEY", "test-gateway-key")
 })
 
@@ -25,22 +24,17 @@ const modelCalls = vi.hoisted(
 const finish = vi.hoisted((): { reason: "stop" | "length" } => ({
     reason: "stop",
 }))
-/** Sentry is the telemetry boundary; the route reports through it. */
-const sentryMessages = vi.hoisted((): string[] => [])
-const sentryExceptions = vi.hoisted((): unknown[] => [])
+/** captureException is the telemetry boundary; the route reports through
+ *  it. */
+const captured = vi.hoisted((): { error: unknown; level?: string }[] => [])
 /** A provider failure the mock model raises instead of answering. */
 const providerFailure = vi.hoisted((): { error: Error | null } => ({
     error: null,
 }))
-vi.mock("@sentry/tanstackstart-react", async (importOriginal) => ({
-    ...(await importOriginal<typeof import("@sentry/tanstackstart-react")>()),
-    captureMessage: (message: string) => {
-        sentryMessages.push(message)
-        return "event-id"
-    },
-    captureException: (error: unknown) => {
-        sentryExceptions.push(error)
-        return "event-id"
+vi.mock("@/instrument", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/instrument")>()),
+    captureException: (error: unknown, context?: { level?: string }) => {
+        captured.push({ error, level: context?.level })
     },
 }))
 vi.mock("ai", async (importOriginal) => {
@@ -143,7 +137,7 @@ async function chat(body: string) {
 
 describe("chat request validation", () => {
     // Regression: an unparseable body threw out of the handler (a 500 and
-    // a Sentry event) instead of refusing the request.
+    // a reported error) instead of refusing the request.
     it("refuses a body that is not JSON with a 400", async () => {
         const response = await chat("{not json")
 
@@ -157,8 +151,7 @@ describe("chat request validation", () => {
 describe.skipIf(!hasDocsDb)("chat requests that reach the model", () => {
     beforeEach(() => {
         modelCalls.length = 0
-        sentryMessages.length = 0
-        sentryExceptions.length = 0
+        captured.length = 0
         finish.reason = "stop"
         providerFailure.error = null
     })
@@ -173,7 +166,7 @@ describe.skipIf(!hasDocsDb)("chat requests that reach the model", () => {
 
     // The panel sends user text with client context; anything else here is
     // forged, and each shape failed past the 400 before (a thrown handler,
-    // a mid-stream error that pages Sentry, a URL handed to the model).
+    // a mid-stream error that is reported, a URL handed to the model).
     it.each([
         ["a message without parts", { id: "m1", role: "user" }],
         [
@@ -251,8 +244,11 @@ describe.skipIf(!hasDocsDb)("chat requests that reach the model", () => {
 
             expect(modelCalls.length).toBeGreaterThan(0)
             expect(
-                sentryMessages.filter((message) =>
-                    message.includes("output-token cap"),
+                captured.filter(
+                    ({ error, level }) =>
+                        level === "warning" &&
+                        error instanceof Error &&
+                        error.message.includes("output-token cap"),
                 ),
             ).toHaveLength(reports)
         },
@@ -314,6 +310,6 @@ describe.skipIf(!hasDocsDb)("chat requests that reach the model", () => {
         expect(response.status).toBe(200)
         expect(await response.text()).toContain("hit an error")
 
-        expect(sentryExceptions).toEqual([failure])
+        expect(captured).toEqual([{ error: failure, level: undefined }])
     }, 30_000)
 })

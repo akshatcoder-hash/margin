@@ -121,8 +121,6 @@ describe.skipIf(
         child = spawn("node", [SERVER_ENTRY], {
             env: {
                 ...process.env,
-                // A developer's DSN must not file local runs as production.
-                SENTRY_DSN: "",
                 PORT: String(appPort),
                 POSTHOG_HOST: `http://127.0.0.1:${sinkAddress.port}`,
                 POSTHOG_KEY: "test-key",

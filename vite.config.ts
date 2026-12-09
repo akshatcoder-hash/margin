@@ -1,5 +1,4 @@
 import { resolve } from "node:path"
-import { sentryTanstackStart } from "@sentry/tanstackstart-react/vite"
 import tailwindcss from "@tailwindcss/vite"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import react from "@vitejs/plugin-react"
@@ -17,23 +16,6 @@ import {
     resvgWasmBase64,
     traceOptsFor,
 } from "./vite-plugins.ts"
-
-/**
- * Source-map upload and release creation need all four Sentry values; with
- * any one missing the Sentry Vite plugin stays out of the build entirely
- * (runtime error capture only needs SENTRY_DSN, see src/instrument-sentry.ts).
- */
-const sentryUpload =
-    env.SENTRY_DSN &&
-    env.SENTRY_ORG &&
-    env.SENTRY_PROJECT &&
-    env.SENTRY_AUTH_TOKEN
-        ? {
-              org: env.SENTRY_ORG,
-              project: env.SENTRY_PROJECT,
-              authToken: env.SENTRY_AUTH_TOKEN,
-          }
-        : undefined
 
 /**
  * Bakes the content version this build serves: DOCS_CONTENT_SHA, else
@@ -128,18 +110,11 @@ export default defineConfig({
         // __dirname and breaks Satori before Resvg can render an OG image;
         // isolated-vm loads its prebuilt .node addon through node-gyp-build
         // relative to its own package directory.
-        //
-        // @sentry/tanstackstart-react is on nf3's non-bundleable list, so it
-        // shipped as ~500 loose files (@sentry/node, core, server-utils)
-        // that Node parsed one by one on every cold start (~125 ms). This
-        // app has no OTel preload for Sentry's module hooks to attach to
-        // (see src/instrument-sentry.ts), so bundling loses nothing.
-        traceDeps: [
-            "pdfkit*",
-            "harfbuzzjs*",
-            "isolated-vm*",
-            "!@sentry/tanstackstart-react",
-        ],
+        traceDeps: ["pdfkit*", "harfbuzzjs*", "isolated-vm*"],
+        // The server bundle's source maps, for scripts/upload-sourcemaps.ts
+        // to send to PostHog error tracking (and then delete). Only when the
+        // upload is configured: nothing else reads them.
+        sourcemap: Boolean(env.HOG_PERSONAL_API_KEY && env.HOG_PROJECT_ID),
         // Vercel builds drop sharp's musl binaries; see traceOptsFor.
         traceOpts: traceOptsFor(env.NITRO_PRESET),
         // Self-hosted servers (node-server preset): Nitro's static handler
@@ -243,19 +218,6 @@ export default defineConfig({
         react(),
         // please see https://tanstack.com/start/latest/docs/framework/react/guide/hosting#nitro for guides on hosting
         nitro(),
-        // Last in the array (Sentry's documented placement): source-map
-        // upload for readable server stack traces. Middleware is wrapped
-        // explicitly in start.ts, so auto-instrumentation stays off.
-        ...(sentryUpload
-            ? [
-                  sentryTanstackStart({
-                      ...sentryUpload,
-                      autoInstrumentMiddleware: false,
-                      release: { create: true },
-                      silent: !env.CI,
-                  }),
-              ]
-            : []),
     ],
     // A site's base path is chosen per request (server.ts), so browser code
     // must not hard-code built URLs to the root: chunk preloads, lazy CSS,

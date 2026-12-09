@@ -36,6 +36,7 @@ const root = resolve(import.meta.dirname, "..")
 const TOOLING: Record<string, string> = {
     esbuild:
         "anchors unplugin's optional esbuild peer to the version the monorepo resolves (nothing imports it; the out-of-tree CI job compares the two dependency graphs)",
+    hog: "PostHog's CLI, which scripts/upload-sourcemaps.ts runs as `bun x hog` to upload the server's source maps (a spawned command, not a specifier or a package script)",
 }
 
 const manifest = z

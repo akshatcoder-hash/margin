@@ -98,7 +98,6 @@ describe.skipIf(
                 PORT: String(port),
                 SITE_SLUG: "acme",
                 SITE_ORIGIN: `${origin}/docs`,
-                SENTRY_DSN: "",
                 POSTHOG_HOST: `http://127.0.0.1:${sinkAddress.port}`,
                 POSTHOG_KEY: "test-key",
             },

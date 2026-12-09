@@ -1,4 +1,3 @@
-import { captureException } from "@sentry/tanstackstart-react"
 import type {} from "webmcp-types"
 
 /** Load and register a component's WebMCP tools only when the feature is on
@@ -8,8 +7,8 @@ import type {} from "webmcp-types"
  *  WebMCP setting as evaluated by the route loader; `undefined` is treated
  *  as off. `register` dynamically imports the tools module and registers
  *  them with the given signal; returns the effect cleanup, which aborts it.
- *  A failed chunk load is logged and sent to Sentry when a client is
- *  initialised (`captureException` is a no-op otherwise).
+ *  A failed chunk load is logged to the console: the browser reports no
+ *  errors (the framework's error tracking is server-side).
  *
  *  useEffect(() => loadWebmcpTools(webmcp, (signal) =>
  *      import("./x-webmcp").then((tools) => tools.registerXTools(..., signal)),
@@ -26,7 +25,6 @@ export function loadWebmcpTools(
     const registration = new AbortController()
     register(registration.signal).catch((error: unknown) => {
         console.error("WebMCP: loading tools failed", error)
-        captureException(error, { tags: { webmcp: "load" } })
     })
     return () => registration.abort()
 }

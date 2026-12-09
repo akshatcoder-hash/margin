@@ -23,14 +23,20 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
         let sinkUrl = ""
         let origin = ""
         let telemetryOrigin = ""
-        let sentrySink: Server | undefined
-        let sentrySinkUrl = ""
-        let sentryControlOrigin = ""
-        const sentryEnvelopes: { path: string; body: string }[] = []
+        const sinkPaths: string[] = []
+        let controlSink: Server | undefined
+        let controlSinkUrl = ""
+        let controlOrigin = ""
+        const controlRequests: {
+            path: string
+            authorization: string | undefined
+            body: string
+        }[] = []
 
         beforeAll(async () => {
-            sink = createServer((_request, response) => {
+            sink = createServer((request, response) => {
                 sinkRequests += 1
+                sinkPaths.push(request.url ?? "")
                 response.writeHead(200, { "content-type": "application/json" })
                 response.end('{"status":"ok"}')
             })
@@ -42,23 +48,24 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
                 .parse(sink.address())
             sinkUrl = `http://127.0.0.1:${sinkAddress.port}`
 
-            sentrySink = createServer(async (request, response) => {
+            controlSink = createServer(async (request, response) => {
                 const chunks: Buffer[] = []
                 for await (const chunk of request) chunks.push(chunk)
-                sentryEnvelopes.push({
+                controlRequests.push({
                     path: request.url ?? "",
+                    authorization: request.headers.authorization,
                     body: Buffer.concat(chunks).toString(),
                 })
                 response.writeHead(200, { "content-type": "application/json" })
                 response.end("{}")
             })
             await new Promise<void>((done) =>
-                sentrySink?.listen(0, "127.0.0.1", done),
+                controlSink?.listen(0, "127.0.0.1", done),
             )
-            const sentryAddress = z
+            const controlAddress = z
                 .object({ port: z.number() })
-                .parse(sentrySink.address())
-            sentrySinkUrl = `http://127.0.0.1:${sentryAddress.port}`
+                .parse(controlSink.address())
+            controlSinkUrl = `http://127.0.0.1:${controlAddress.port}`
 
             const requiredEnv = {
                 DATABASE_URL: databaseUrl,
@@ -82,10 +89,11 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
             // The first server has exactly the required application env. The
             // second adds only the observation transport: an accidental default
             // PostHog key must send to our counter rather than the public endpoint.
-            // A third server proves that the real SDK sends envelopes to the
-            // sink when configured. It is stopped before observing the
-            // zero-env server so every subsequent envelope is unexpected.
-            for (const mode of ["required", "posthog", "sentry-control"]) {
+            // A third server proves that the same build sends traces to
+            // POSTHOG_HOST once POSTHOG_KEY is set, as a preview (every
+            // request sampled). It is stopped before the keyless servers are
+            // observed, so every later trace request is unexpected.
+            for (const mode of ["required", "posthog", "control"]) {
                 const probe = createServer()
                 await new Promise<void>((done) =>
                     probe.listen(0, "127.0.0.1", done),
@@ -106,10 +114,11 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
                         ...(mode === "posthog"
                             ? { POSTHOG_HOST: sinkUrl }
                             : {}),
-                        ...(mode === "sentry-control"
+                        ...(mode === "control"
                             ? {
-                                  SENTRY_DSN: `${sentrySinkUrl.replace("http://", "http://public@")}/1`,
-                                  SENTRY_ENVIRONMENT: "test",
+                                  POSTHOG_KEY: "phc_zero_env_control",
+                                  POSTHOG_HOST: controlSinkUrl,
+                                  VERCEL_ENV: "preview",
                               }
                             : {}),
                     },
@@ -133,8 +142,7 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
                     await new Promise((done) => setTimeout(done, 100))
                 }
                 if (mode === "posthog") telemetryOrigin = baseUrl
-                else if (mode === "sentry-control")
-                    sentryControlOrigin = baseUrl
+                else if (mode === "control") controlOrigin = baseUrl
                 else origin = baseUrl
             }
         }, 120_000)
@@ -161,7 +169,7 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
                 sink ? sink.close(() => done()) : done(),
             )
             await new Promise<void>((done) =>
-                sentrySink ? sentrySink.close(() => done()) : done(),
+                controlSink ? controlSink.close(() => done()) : done(),
             )
         })
 
@@ -203,6 +211,8 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
             )
         })
 
+        // Against the server that traces: a request runs in a sampled span
+        // there, so a propagator that wrote the trace out would show here.
         it.each([
             { path: "/", status: 200 },
             { path: "/llms.txt", status: 200 },
@@ -211,59 +221,56 @@ describe.skipIf(!existsSync(entry) || !databaseUrl)(
             "does not attach tracing headers to $path",
             async ({ path, status }) => {
                 const response = await fetch(
-                    `${origin}${path}`,
+                    `${controlOrigin}${path}`,
                     path === "/api/chat" ? { method: "POST" } : {},
                 )
                 expect(response.status).toBe(status)
-                expect(response.headers.get("sentry-trace")).toBeNull()
+                expect(response.headers.get("traceparent")).toBeNull()
+                expect(response.headers.get("tracestate")).toBeNull()
                 expect(response.headers.get("baggage")).toBeNull()
             },
         )
 
-        it("sends no Sentry envelopes without a DSN after proving SDK capture", async () => {
-            // The positive control uses the SDK's full test-environment
-            // sampling. The negative check counts every envelope, including
-            // client reports from traces dropped by production sampling.
-            const init = {
-                method: "POST",
-                headers: {
-                    "sentry-trace":
-                        "0123456789abcdef0123456789abcdef-0123456789abcdef-1",
-                },
-            }
-            const control = await fetch(`${sentryControlOrigin}/api/chat`, init)
-            expect(control.status).toBe(503)
+        it("sends no traces without POSTHOG_KEY after proving they reach POSTHOG_HOST with one", async () => {
+            const control = await fetch(`${controlOrigin}/llms.txt`)
+            expect(control.status).toBe(200)
             await expect
                 .poll(
                     () =>
-                        sentryEnvelopes.filter(
-                            ({ path, body }) =>
-                                path.startsWith("/api/1/envelope/") &&
-                                /"type":"(?:span|transaction|event)"/.test(
-                                    body,
-                                ),
+                        controlRequests.filter(
+                            ({ path, authorization, body }) =>
+                                path === "/i/v1/traces" &&
+                                authorization ===
+                                    "Bearer phc_zero_env_control" &&
+                                body.includes("GET llms_txt"),
                         ).length,
+                    { timeout: 10_000 },
                 )
                 .toBeGreaterThan(0)
-            const sentryControl = children.pop()
-            if (!sentryControl) throw new Error("Sentry control server missing")
+            const traced = children.pop()
+            if (!traced) throw new Error("telemetry control server missing")
             await new Promise<void>((done) => {
-                const timeout = setTimeout(
-                    () => sentryControl.kill("SIGKILL"),
-                    1_000,
-                )
-                sentryControl.once("exit", () => {
+                const timeout = setTimeout(() => traced.kill("SIGKILL"), 1_000)
+                traced.once("exit", () => {
                     clearTimeout(timeout)
                     done()
                 })
-                sentryControl.kill("SIGTERM")
+                traced.kill("SIGTERM")
             })
-            sentryEnvelopes.length = 0
-            const response = await fetch(`${origin}/api/chat`, init)
-            expect(response.status).toBe(503)
-            // Allow the SDK's deferred span drain and transport to complete.
+            // The keyless server whose POSTHOG_HOST is the counting sink: a
+            // key or tracer that turned on by default would send there.
+            sinkPaths.length = 0
+            const page = await fetch(`${telemetryOrigin}/llms.txt`)
+            expect(page.status).toBe(200)
+            const chat = await fetch(`${telemetryOrigin}/api/chat`, {
+                method: "POST",
+            })
+            expect(chat.status).toBe(503)
+            // Past the request span's 150 ms flush delay and the exporter.
             await new Promise((done) => setTimeout(done, 2_000))
-            expect(sentryEnvelopes).toHaveLength(0)
+            expect(
+                sinkPaths.filter((path) => path.startsWith("/i/v1/traces")),
+            ).toEqual([])
         })
 
         it("sends no PostHog telemetry after twenty browser page loads to a proven sink", async () => {

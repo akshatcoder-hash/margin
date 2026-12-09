@@ -17,7 +17,7 @@ let bundlePromise: Promise<string> | undefined
  * Build src/sandbox/render.tsx into ONE self-contained IIFE with no Node
  * built-ins, no CSS, and no dynamic chunks — the text that
  * src/lib/sandbox-render.ts compiles once per isolate. Runs as a nested Vite
- * build (configFile: false so the app config's Nitro/Start/Sentry plugins
+ * build (configFile: false so the app config's Nitro and Start plugins
  * stay out); memoized per process so dev, build, and tests pay once.
  */
 export function buildSandboxRenderBundle(): Promise<string> {

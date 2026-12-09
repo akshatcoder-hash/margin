@@ -9,6 +9,8 @@ export const SERVER_ONLY_MODULES = [
     // The DocsExtensions implementation (drizzle + the DB layer) behind
     // `#docs-extensions`.
     "src/extensions/default.ts",
+    // Error capture and the tracer provider (posthog-node, the OTel SDK).
+    "src/instrument.ts",
     "src/lib/agent-content.ts",
     "src/lib/agent.config.ts",
     "src/lib/llms-index.ts",
@@ -20,4 +22,4 @@ export const SERVER_ONLY_MODULES = [
 
 /** Whole directories and Node-only packages no client chunk may bundle. */
 export const SERVER_ONLY_PATTERN =
-    /^src\/(?:db|ingest)\/|node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:pg|pg-pool|drizzle-orm|posthog-node|@sentry\/node|isolated-vm)\//
+    /^src\/(?:db|ingest)\/|node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:pg|pg-pool|drizzle-orm|posthog-node|@opentelemetry\/(?:sdk-trace-[a-z]+|exporter-trace-otlp-http|context-async-hooks|resources)|isolated-vm)\//

@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/tanstackstart-react"
+import { SpanKind, SpanStatusCode } from "@opentelemetry/api"
 import {
     createStartHandler,
     defaultStreamHandler,
@@ -8,11 +8,19 @@ import { waitUntil } from "@vercel/functions"
 import { extensions } from "#docs-extensions"
 import { agentConfig } from "@/lib/agent.config"
 import { type SiteScope, siteScope, stripBase, withBase } from "@/lib/base-path"
-import { flushTelemetry, initSentry } from "./instrument-sentry"
+import { surfaceOf } from "@/types/telemetry"
+import {
+    captureException,
+    flushTelemetry,
+    startTracing,
+    tracer,
+    withRequestReports,
+} from "./instrument"
 
-// Sentry must initialize before the handler serves anything. An explicit
-// call, not a side-effect import — see instrument-sentry.ts.
-initSentry()
+// The tracer provider must be registered before the handler serves
+// anything. An explicit call, not a side-effect import, which would be
+// tree-shaken.
+startTracing()
 
 // The build manifest's script and stylesheet URLs are root-relative
 // (/_margin/assets/…). One deployment serves sites at different base paths,
@@ -22,48 +30,78 @@ const handler = createStartHandler({
     transformAssets: { transform: ({ url }) => withBase(url), cache: false },
 })
 
-const instrumented = Sentry.wrapFetchWithSentry({
-    fetch: (request) => handler(request),
-})
+/** Vercel's own health check (GET /_vercel/ping from 127.0.0.1, no user
+ *  agent) is never a visit, and a span for each would fill the traces. */
+const VERCEL_PING_PATH = "/_vercel/ping"
 
 /**
- * Only server functions and API routes go through Sentry's fetch wrapper:
- * it unconditionally rewrites every text/html body to inject
- * `sentry-trace` / `baggage` meta tags (no SDK switch), which the CDN then
- * caches into every visitor's page — stale trace ids plus the release SHA
- * and org id on a public surface, for a browser SDK that was never
- * installed. Page requests keep error capture (the one thing the wrapper
- * added for them) inline; loaders and middleware are already covered by
- * sentryGlobalRequestMiddleware in start.ts. The spanEnd → waitUntil hook in
- * instrument-sentry.ts flushes when the request span ends, which can be
- * before an SSR error surfaces here, so the capture below schedules its own
- * drain before rethrowing.
+ * Serve one request inside its span, named by its method and surface
+ * (types/telemetry.ts), so a trace view groups pages, agent files and API
+ * routes rather than every URL. Loader, middleware and server-function
+ * errors are reported by start.ts's error middlewares; an SSR rendering
+ * error is not covered by them and is reported here. The span's end
+ * schedules the flush that sends it; a streaming answer's spans end later
+ * and flush again (routes/api.chat.ts).
  */
 async function serve(request: Request): Promise<Response> {
     const url = new URL(request.url)
     // MCP clients configured before a site moved here post to /mcp. Only
     // the POST is taken over: a GET of /mcp may be a docs page of that name.
-    if (request.method === "POST" && url.pathname === "/mcp")
-        return instrumented.fetch(
-            new Request(new URL(`/api/mcp${url.search}`, url), request),
-        )
-    if (/^\/(?:_serverFn|api)(?:\/|$)/.test(url.pathname))
-        return instrumented.fetch(request)
-    try {
-        return await handler(request)
-    } catch (error) {
-        Sentry.captureException(error, {
-            mechanism: { type: "auto.http.tanstackstart", handled: false },
-        })
-        // Keep the instance alive until this event ships.
-        waitUntil(flushTelemetry())
-        throw error
-    }
+    const served =
+        request.method === "POST" && url.pathname === "/mcp"
+            ? new Request(new URL(`/api/mcp${url.search}`, url), request)
+            : request
+    const { pathname } = new URL(served.url)
+    if (pathname === VERCEL_PING_PATH) return handler(served)
+    const surface = /^\/_serverFn(?:\/|$)/.test(pathname)
+        ? "server_fn"
+        : surfaceOf(pathname)
+    return withRequestReports(() =>
+        tracer().startActiveSpan(
+            `${served.method} ${surface}`,
+            {
+                kind: SpanKind.SERVER,
+                attributes: {
+                    "http.request.method": served.method,
+                    "url.path": pathname,
+                },
+            },
+            async (span) => {
+                try {
+                    const response = await handler(served)
+                    span.setAttribute(
+                        "http.response.status_code",
+                        response.status,
+                    )
+                    if (response.status >= 500)
+                        span.setStatus({ code: SpanStatusCode.ERROR })
+                    return response
+                } catch (error) {
+                    captureException(error, { request: served })
+                    span.setStatus({ code: SpanStatusCode.ERROR })
+                    throw error
+                } finally {
+                    // A span the sampler left out (or with tracing off) has
+                    // nothing to send, and keeps the function alive no longer.
+                    const sampled = span.isRecording()
+                    span.end()
+                    // After the response head: the delay lets the spans that end
+                    // with it join the batch.
+                    if (sampled)
+                        waitUntil(
+                            new Promise((resolve) =>
+                                setTimeout(resolve, 150),
+                            ).then(flushTelemetry),
+                        )
+                }
+            },
+        ),
+    )
 }
 
 /**
- * Custom server entry so Sentry can wrap the request handler (SSR rendering
- * exceptions are not covered by the start middlewares) and so a site can
+ * Custom server entry so each request runs in its span and reports SSR
+ * rendering errors (serve above), and so a site can
  * serve under a base path (`SiteResolution.basePath`, e.g. "/docs" behind
  * its owner's proxy). Requests outside the base path get a 308 to the same
  * path under it; requests inside it are routed with the prefix removed, so

@@ -1,4 +1,3 @@
-import { captureException } from "@sentry/tanstackstart-react"
 import type {} from "webmcp-types"
 import { object } from "zod/mini"
 
@@ -40,8 +39,7 @@ declare global {
  *    throws synchronously and ignores the signal, so the abort calls
  *    `unregisterTool` — otherwise the next mount throws
  *    `InvalidStateError: Duplicate tool name`.
- *  Any other failure is a bug, logged with the tool name and sent to Sentry
- *  when a client is initialised (`captureException` is a no-op otherwise). */
+ *  Any other failure is a bug, logged to the console with the tool name. */
 export function registerWebmcpTool<const TInputSchema extends object>(
     tool: WebMCP.ModelContextToolFromSchema<TInputSchema>,
     options: WebMCP.ModelContextRegisterToolOptions & { signal: AbortSignal },
@@ -51,7 +49,6 @@ export function registerWebmcpTool<const TInputSchema extends object>(
     const report = (error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
         console.error("WebMCP: registering a tool failed:", tool.name, error)
-        captureException(error, { tags: { webmcpTool: tool.name } })
     }
     try {
         const registration = modelContext.registerTool(tool, options)

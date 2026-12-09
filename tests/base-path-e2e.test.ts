@@ -57,7 +57,9 @@ describe.skipIf(
                 PORT: String(port),
                 SITE_SLUG: "acme",
                 SITE_ORIGIN: `${origin}/docs`,
-                SENTRY_DSN: "",
+                // A developer's PostHog key must not file local runs' errors and
+                // traces as production.
+                POSTHOG_KEY: "",
             },
             stdio: "ignore",
         })
@@ -370,7 +372,9 @@ describe.skipIf(!existsSync(SERVER_ENTRY) || !env.DATABASE_URL)(
             child = spawn("node", [SERVER_ENTRY], {
                 env: {
                     ...process.env,
-                    SENTRY_DSN: "",
+                    // A developer's PostHog key must not file local runs' errors and
+                    // traces as production.
+                    POSTHOG_KEY: "",
                     PORT: String(serverPort),
                     SITE_SLUG: PROXIED_SLUG,
                     SITE_ORIGIN: site,

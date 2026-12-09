@@ -5,8 +5,8 @@
  * but the dev client transform keeps every top-level function a route file
  * declares, along with its imports. A plain helper in `routes/$.tsx` that
  * only server-fn handlers called kept `@/lib/source` in the browser graph;
- * that pulled `@/db` and `@sentry/node`, which throws on load in a
- * browser, so the client entry rejected and no page ever hydrated in
+ * that pulled `@/db` and the Node-only packages under it, which throw on
+ * load in a browser, so the client entry rejected and no page ever hydrated in
  * `bun run dev` (bundle-budget.test.ts cannot see it: the build was clean).
  *
  * Walks the client environment's transformed graph from the app's client
@@ -22,9 +22,9 @@ const root = fileURLToPath(new URL("..", import.meta.url))
 
 /** Modules that must never reach the browser: the DB layer, the source
  * loader that reads it and the build-time ingest pipeline, plus the
- * Node-only packages they import. */
+ * Node-only packages they and the telemetry import. */
 const SERVER_ONLY =
-    /\/src\/(?:db|ingest)\/|\/src\/lib\/source\.ts$|\/node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:@sentry\/node|pg|drizzle-orm|isolated-vm|posthog-node)\//
+    /\/src\/(?:db|ingest)\/|\/src\/lib\/source\.ts$|\/node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:@opentelemetry\/(?:sdk-trace-[a-z]+|exporter-trace-otlp-http|context-async-hooks|resources)|pg|drizzle-orm|isolated-vm|posthog-node)\//
 
 let server: ViteDevServer
 

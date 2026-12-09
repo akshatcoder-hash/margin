@@ -44,12 +44,10 @@ Empty strings count as unset in Margin's validated application, database, and in
 | `HUGEICONS_PRO_TOKEN` | Fetch licensed Pro icons | Optional | Free icons | Icon build; user |
 | `HUGEICONS_PRO_STYLE` | Select Pro icon style | Optional; used with a Pro token | `stroke-rounded` | Icon build; user |
 | `GITHUB_TOKEN` | Authenticate the repository stars widget's GitHub API requests | Optional | Unauthenticated requests | Runtime; user |
-| `POSTHOG_KEY` | Agent-journey analytics credential | Optional | Agent-journey analytics off | Runtime; user |
+| `POSTHOG_KEY` | PostHog project key for agent-journey analytics, server error tracking and traces | Optional | Analytics, error tracking and traces off. Local development reports no errors or traces even with a key | Runtime; user |
 | `POSTHOG_HOST` | PostHog ingestion host | Optional; used with a key | `https://us.i.posthog.com` | Runtime; user |
-| `SENTRY_DSN` | Server error reporting | Optional | Sentry off; development also stays silent unless `SENTRY_ENVIRONMENT` is set | Build upload gate and runtime; user |
-| `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | Sentry source-map uploads and release creation | All three plus `SENTRY_DSN` required for uploads | Upload plugin omitted if any value is missing | Build; user |
-| `SENTRY_ENVIRONMENT` | Sentry environment label; explicit opt-in for local development reporting | Optional | `VERCEL_ENV`, otherwise `NODE_ENV` | Runtime; user |
-| `SENTRY_RELEASE` | Sentry release override | Optional | No application-defined fallback; SDK/platform detection may supply a release | Runtime; user |
+| `HOG_PERSONAL_API_KEY`, `HOG_PROJECT_ID` | Upload the server's source maps to PostHog error tracking, so error stacks resolve to source | Both required for an upload: a personal API key with `error_tracking:write`, and the ID of the project `POSTHOG_KEY` belongs to | No source maps are built or uploaded | Build; user |
+| `HOG_HOST` | PostHog app host for the source-map upload | Optional; used with the upload pair | US Cloud; set `https://eu.posthog.com` for EU Cloud | Build; user |
 | `DOCS_EXTENSIONS` | Module exporting `extensions: DocsExtensions` | Optional | Built-in single-site extension; relative paths resolve from the repository root | Build; user |
 | `DOCS_BROWSER_EXTENSIONS` | Browser module exporting `browserExtensions: DocsBrowserExtensions` | Optional | Built-in empty browser module; relative paths resolve from the repository root | Build; user |
 | `NITRO_PRESET` | Server build target | Set `node-server` for the supported self-hosted Node deployment | `vercel` | Build; user |
@@ -59,10 +57,9 @@ Empty strings count as unset in Margin's validated application, database, and in
 | `VERCEL_ENV` | Deployment environment, preview behavior, and inferred origin selection | Normally platform-provided | Unset off Vercel; accepts `development`, `preview`, `production`. Deployment environment otherwise uses `NODE_ENV` | Build, ingest, runtime; Vercel |
 | `VERCEL_URL` | Deployment hostname for inferred site URL | Needed only when relying on Vercel URL inference | No fallback hostname | Build and runtime; Vercel |
 | `VERCEL_PROJECT_PRODUCTION_URL` | Production hostname for inferred site URL | Used for production inference when present | Falls back to `VERCEL_URL` | Build and runtime; Vercel |
-| `VERCEL_GIT_COMMIT_SHA` | Fallback content key and agent-surface commit metadata | Optional | Deployment build uses git HEAD, then a generated development key if unavailable | Build, ingest, runtime metadata; Vercel |
+| `VERCEL_GIT_COMMIT_SHA` | Fallback content key, agent-surface commit metadata, and the release errors, traces and uploaded source maps carry | Optional | Deployment build uses git HEAD, then a generated development key if unavailable; errors and traces carry no release, and the upload names it after git HEAD | Build, ingest, runtime metadata; Vercel |
 | `VERCEL_GIT_PULL_REQUEST_ID` | Preview pull-request metadata | Optional | No PR metadata; when set, a positive integer | Preview ingest; Vercel |
 | `VERCEL_OIDC_TOKEN` | Deployment identity for AI Gateway authentication | Needed for Vercel Gateway access without an API key | No OIDC credential | Runtime; Vercel, refreshed during instance lifetime |
-| `CI` | Build logging behavior | Optional; normally supplied by CI | Sentry upload plugin is silent when no CI signal is present | Build; CI runner |
 | `AGENT_DOCTOR_URL` | Target public URL for the HTTP doctor command | Required only when invoking the doctor without `--url` | No default; `--url` takes precedence | Maintenance command; user |
 
 ## Apply configuration changes

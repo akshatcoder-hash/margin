@@ -1,8 +1,3 @@
-import {
-    sentryGlobalFunctionMiddleware,
-    sentryGlobalRequestMiddleware,
-    wrapMiddlewaresWithSentry,
-} from "@sentry/tanstackstart-react"
 import { isNotFound, redirect } from "@tanstack/react-router"
 import {
     createCsrfMiddleware,
@@ -10,10 +5,12 @@ import {
     createStart,
 } from "@tanstack/react-start"
 import {
+    getRequest,
     getResponseHeader,
     setResponseHeader,
 } from "@tanstack/react-start/server"
 import { extensions } from "#docs-extensions"
+import { captureException } from "@/instrument"
 import {
     AGENT_LINK_RELATION_BASE,
     ASSISTANT_MARKDOWN_PARAM,
@@ -43,6 +40,33 @@ const csrfMiddleware = createCsrfMiddleware({
         value === originFromRequest(ctx.request) ||
         value === siteScope().getStore()?.publicOrigin,
 })
+
+/**
+ * Report what a middleware, loader or route throws (captureException drops
+ * TanStack's thrown Responses and notFound()), then let Start answer it.
+ * First in the chain, so it sees every other middleware's errors too.
+ */
+const errorMiddleware = createMiddleware().server(async ({ next, request }) => {
+    try {
+        return await next()
+    } catch (thrown) {
+        captureException(thrown, { request })
+        throw thrown
+    }
+})
+
+/** The same for server functions, whose errors Start serializes back to the
+ *  caller before a request middleware could see them. */
+const functionErrorMiddleware = createMiddleware({ type: "function" }).server(
+    async ({ next }) => {
+        try {
+            return await next()
+        } catch (thrown) {
+            captureException(thrown, { request: getRequest() })
+            throw thrown
+        }
+    },
+)
 
 /**
  * Agent-journeys capture — FIRST in the chain so it wraps the CSRF 403s and the
@@ -183,7 +207,7 @@ const notFoundMiddleware = createMiddleware().server(
  * route) — so they fell through to the not-found
  * page, whose ROOT LOADER resolves the site from Postgres. A browser icon
  * probe reaching the database is absurd on a good day; on a deployment with
- * no DATABASE_URL it was a Sentry error per probe (FRAMEWORK-1). Answer 404
+ * no DATABASE_URL it was a reported error per probe (FRAMEWORK-1). Answer 404
  * before the router. Real asset routes (/_assets/$hash, /og/docs) are
  * untouched.
  */
@@ -652,35 +676,33 @@ const discoveryMiddleware = createMiddleware().server(
 
 export const startInstance = createStart(() => {
     return {
-        // Sentry first so it wraps everything (error capture + tracing);
-        // analytics stays ahead of the CSRF 403s and the llmMiddleware's
-        // inline markdown answer it needs to observe.
+        // Errors first so it sees everything; analytics stays ahead of the
+        // CSRF 403s and the llmMiddleware's inline markdown answer it needs
+        // to observe.
         requestMiddleware: [
-            sentryGlobalRequestMiddleware,
-            ...wrapMiddlewaresWithSentry({
-                analyticsMiddleware,
-                securityHeadersMiddleware,
-                // Outside preview/cache so it observes the FINAL Cache-Control:
-                // cacheMiddleware's stamp and previewMiddleware's no-store
-                // override both happen inside this wrapper.
-                cacheTagMiddleware,
-                previewMiddleware,
-                assetProbeMiddleware,
-                shortCircuitMiddleware,
-                // Wraps every middleware and route below that reads the site head.
-                notFoundMiddleware,
-                discoveryMiddleware,
-                // Sees the stamped Cache-Control/Vary so the 304 carries them.
-                etagMiddleware,
-                cacheMiddleware,
-                csrfMiddleware,
-                trailingSlashMiddleware,
-                rssAliasMiddleware,
-                agentFilesMiddleware,
-                llmMiddleware,
-            }),
+            errorMiddleware,
+            analyticsMiddleware,
+            securityHeadersMiddleware,
+            // Outside preview/cache so it observes the FINAL Cache-Control:
+            // cacheMiddleware's stamp and previewMiddleware's no-store
+            // override both happen inside this wrapper.
+            cacheTagMiddleware,
+            previewMiddleware,
+            assetProbeMiddleware,
+            shortCircuitMiddleware,
+            // Wraps every middleware and route below that reads the site head.
+            notFoundMiddleware,
+            discoveryMiddleware,
+            // Sees the stamped Cache-Control/Vary so the 304 carries them.
+            etagMiddleware,
+            cacheMiddleware,
+            csrfMiddleware,
+            trailingSlashMiddleware,
+            rssAliasMiddleware,
+            agentFilesMiddleware,
+            llmMiddleware,
         ],
-        functionMiddleware: [sentryGlobalFunctionMiddleware],
+        functionMiddleware: [functionErrorMiddleware],
         // kind="js" page bodies: the isolate snapshot is already in the SSR
         // HTML, so it dehydrates as null (lib/ssr-snapshot.ts).
         serializationAdapters: [ssrSnapshotAdapter],

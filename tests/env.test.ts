@@ -126,7 +126,7 @@ describe.concurrent("framework deployment environment", () => {
 
     it.for([
         "DATABASE_URL",
-        "SENTRY_AUTH_TOKEN",
+        "HOG_PERSONAL_API_KEY",
         "VERCEL_AUTOMATION_BYPASS_SECRET",
     ])("keeps %s inaccessible to client imports", async (secret) => {
         const { stdout } = await promisify(execFile)(
@@ -225,7 +225,7 @@ describe.concurrent("framework deployment environment", () => {
                         SITE_ORIGIN: "https://docs.test.invalid",
                         VERCEL_ENV: deployment,
                         VERCEL_GIT_COMMIT_REF: "docs-testing/env",
-                        SENTRY_AUTH_TOKEN:
+                        HOG_PERSONAL_API_KEY:
                             "framework-test-secret-must-not-ship",
                         VERCEL_AUTOMATION_BYPASS_SECRET:
                             "framework-test-secret-must-not-ship",

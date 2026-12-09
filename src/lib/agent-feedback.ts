@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
-import * as Sentry from "@sentry/tanstackstart-react"
 import { waitUntil } from "@vercel/functions"
 import { z } from "zod"
 import { extensions } from "#docs-extensions"
 import { db, schema } from "@/db"
 import { enforceRateLimit } from "@/db/rate-limit"
 import type { DocsSite } from "@/extensions/types"
+import { captureException } from "@/instrument"
 import {
     DOCS_AGENT_FEEDBACK_KINDS,
     DOCS_AGENT_FEEDBACK_SOURCES,
@@ -90,7 +90,7 @@ export function pageExists(
  * The feedback sink: a docs_agent_feedback row and a metadata log line.
  * Best-effort telemetry from a public endpoint: nothing here throws or
  * rejects. The row insert runs under `waitUntil` so the response never waits
- * on it; its failure is Sentry-captured and flushed. The returned promise
+ * on it; its failure is reported (captureException). The returned promise
  * settles with the insert.
  * The submitting agent is classified from the request's User-Agent
  * (Accept negotiation does not apply to a JSON POST or an MCP call).
@@ -142,9 +142,8 @@ export function recordFeedback(
             agentName: traffic.id,
             agentKind: traffic.kind ?? traffic.category,
         })
-    })().catch(async (error: unknown) => {
-        Sentry.captureException(error)
-        await Sentry.flush(2000)
+    })().catch((error: unknown) => {
+        captureException(error, { request })
     })
     waitUntil(persisted)
     // Metadata only — message/suggestedFix are agent-authored free text, the

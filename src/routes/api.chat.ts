@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto"
 import type { GatewayProviderOptions } from "@ai-sdk/gateway"
-import * as Sentry from "@sentry/tanstackstart-react"
 import { createFileRoute } from "@tanstack/react-router"
 import { waitUntil } from "@vercel/functions"
 import { z } from "zod"
 import { extensions } from "#docs-extensions"
 import { enforceRateLimit } from "@/db/rate-limit"
-import { flushTelemetry, registerAiTelemetry } from "@/instrument-sentry"
+import {
+    captureException,
+    flushTelemetry,
+    registerAiTelemetry,
+    tracer,
+} from "@/instrument"
 import { agentConfig } from "@/lib/agent.config"
 import { normalizeDocUrl, searchServerFor } from "@/lib/agent-content"
 import { emitEvent } from "@/lib/observability"
@@ -42,7 +46,7 @@ const conversationTooLong = {
 } satisfies z.infer<typeof chatErrorSchema>
 
 /** A body that is not the chat panel's JSON is the caller's error (400), not
- *  a server fault that pages Sentry. */
+ *  a server fault that is reported. */
 const invalidRequest = {
     error: "invalid_request",
     message: "This message could not be read. Start a new chat to keep asking.",
@@ -201,7 +205,7 @@ export const Route = createFileRoute("/api/chat")({
                 // The panel sends user text and client context and echoes the
                 // assistant's own turns, so a system turn or a file part is
                 // forged: the model call refuses the first only mid-stream (a
-                // 200 that pages Sentry) and would fetch the second's URL.
+                // 200 that is reported) and would fetch the second's URL.
                 if (
                     !messages.success ||
                     messages.data.some(
@@ -221,13 +225,11 @@ export const Route = createFileRoute("/api/chat")({
                 // docs_agent_feedback row says which answer it rates, and the
                 // span below carries it, so the row leads to the trace.
                 const answerId = randomUUID()
-                // Keep this AI-named Sentry span open through stream close so
-                // SDK spans appear as its children in Sentry.
-                return Sentry.startSpanManual(
-                    {
-                        name: "ai.docsChat",
-                        attributes: { "docs.answer_id": answerId },
-                    },
+                // Keep this AI-named span open through stream close so the
+                // AI SDK's spans appear as its children.
+                return tracer().startActiveSpan(
+                    "ai.docsChat",
+                    { attributes: { "docs.answer_id": answerId } },
                     async (span) => {
                         // The page the question was asked on — votes report
                         // this instead of wherever the visitor navigated to
@@ -299,11 +301,14 @@ export const Route = createFileRoute("/api/chat")({
                                 // tuned from real answers, not guessed.
                                 onStepEnd(step) {
                                     if (step.finishReason !== "length") return
-                                    Sentry.captureMessage(
-                                        "Docs assistant answer reached its output-token cap",
+                                    captureException(
+                                        new Error(
+                                            "Docs assistant answer reached its output-token cap",
+                                        ),
                                         {
+                                            request: req,
                                             level: "warning",
-                                            extra: {
+                                            properties: {
                                                 maxOutputTokens:
                                                     MAX_OUTPUT_TOKENS,
                                                 outputTokens:
@@ -311,7 +316,6 @@ export const Route = createFileRoute("/api/chat")({
                                             },
                                         },
                                     )
-                                    waitUntil(flushTelemetry())
                                 },
                             })
 
@@ -340,8 +344,8 @@ export const Route = createFileRoute("/api/chat")({
                                 },
                                 // streamText never rejects — provider failures surface
                                 // only here, and the default handler masks them with no
-                                // capture (the route still returns 200, so the global
-                                // Sentry middleware never sees the error either).
+                                // capture (the route still returns 200, so the
+                                // error middleware never sees the error either).
                                 onError(error) {
                                     // Our own text echoed back is the error
                                     // already captured, not a second one.
@@ -350,8 +354,7 @@ export const Route = createFileRoute("/api/chat")({
                                         error.message === CHAT_ERROR_TEXT
                                     )
                                         return CHAT_ERROR_TEXT
-                                    Sentry.captureException(error)
-                                    waitUntil(flushTelemetry())
+                                    captureException(error, { request: req })
                                     return CHAT_ERROR_TEXT
                                 },
                             })

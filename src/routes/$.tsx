@@ -529,8 +529,8 @@ function treeSourceFor(
  *
  * Server-only: only server-fn handlers call it, but a plain top-level
  * function survives the dev client transform, and its `@/lib/source` import
- * would drag the DB client (and @sentry/node, which throws on load in the
- * browser) into the client graph and stop the page from hydrating.
+ * would drag the DB client (which throws on load in the browser) into the
+ * client graph and stop the page from hydrating.
  */
 const chromeFor = createServerOnlyFn(
     async (ctx: DocsContext, key: ChromeKey) => {

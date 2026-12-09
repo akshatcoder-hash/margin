@@ -5,17 +5,11 @@ import { beforeEach, expect, it, vi } from "vitest"
 // the same `onerror`; only the response status separates them. These run the
 // real transport so an SDK change in either signal shows up here.
 const telemetry = vi.hoisted(() => ({
-    capture: vi.fn<(error: unknown) => void>(),
-    flush: vi.fn<() => Promise<void>>(),
-    waitUntil: vi.fn<(promise: Promise<unknown>) => void>(),
+    capture: vi.fn<(error: unknown, context?: { request?: Request }) => void>(),
     buildServer: vi.fn<() => Promise<unknown>>(),
 }))
 
-vi.mock("@sentry/tanstackstart-react", () => ({
-    captureException: telemetry.capture,
-}))
-vi.mock("@vercel/functions", () => ({ waitUntil: telemetry.waitUntil }))
-vi.mock("@/instrument-sentry", () => ({ flushTelemetry: telemetry.flush }))
+vi.mock("@/instrument", () => ({ captureException: telemetry.capture }))
 vi.mock("@/lib/agent.config", () => ({ isSurfaceEnabled: () => true }))
 vi.mock("@/lib/mcp-server", () => ({ buildMcpServer: telemetry.buildServer }))
 // handleMcp resolves the site before the SDK runs; these requests name one.
@@ -31,8 +25,6 @@ const listTools = JSON.stringify({
 
 beforeEach(() => {
     telemetry.capture.mockReset()
-    telemetry.waitUntil.mockReset()
-    telemetry.flush.mockReset().mockResolvedValue(undefined)
     telemetry.buildServer
         .mockReset()
         .mockImplementation(
@@ -57,24 +49,22 @@ it("drops errors for requests the transport rejects with a 4xx", async () => {
     expect(response.status).toBeGreaterThanOrEqual(400)
     expect(response.status).toBeLessThan(500)
     expect(telemetry.capture).not.toHaveBeenCalled()
-    expect(telemetry.waitUntil).not.toHaveBeenCalled()
 })
 
-it("captures and flushes server failures answered with a 5xx", async () => {
+it("reports server failures answered with a 5xx, with their request", async () => {
     telemetry.buildServer.mockRejectedValueOnce(new Error("database down"))
-    const response = await handleMcp(
-        new Request("https://docs.test.invalid/api/mcp", {
-            method: "POST",
-            headers: {
-                "content-type": "application/json",
-                accept: "application/json, text/event-stream",
-            },
-            body: listTools,
-        }),
-    )
+    const request = new Request("https://docs.test.invalid/api/mcp", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+        },
+        body: listTools,
+    })
+    const response = await handleMcp(request)
     expect(response.status).toBe(500)
     expect(telemetry.capture).toHaveBeenCalledWith(
         expect.objectContaining({ message: "database down" }),
+        { request },
     )
-    expect(telemetry.waitUntil).toHaveBeenCalledOnce()
 })

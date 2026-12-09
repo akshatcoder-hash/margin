@@ -91,7 +91,7 @@ export const docsContentVersionKindSchema = z.enum(DOCS_CONTENT_VERSION_KINDS)
 /**
  * Who a failed build's error text is for. content = the author's docs broke
  * (compile violations, empty snapshot); internal = an unexpected pipeline
- * exception (database or storage), raw and Sentry-reported, for operators.
+ * exception (database or storage), raw and reported to error tracking, for operators.
  */
 export const DOCS_BUILD_ERROR_KINDS = ["content", "internal"] as const
 export type DocsBuildErrorKind = (typeof DOCS_BUILD_ERROR_KINDS)[number]

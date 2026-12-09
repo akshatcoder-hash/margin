@@ -40,7 +40,9 @@ describe.skipIf(
                 SITE_ORIGIN: baseUrl,
                 VERCEL_ENV: "production",
                 DOCS_CANONICAL_REDIRECT: "0",
-                SENTRY_DSN: "",
+                // A developer's PostHog key must not file local runs' errors and
+                // traces as production.
+                POSTHOG_KEY: "",
             },
             stdio: "ignore",
         })

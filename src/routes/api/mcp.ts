@@ -1,8 +1,6 @@
 import { createMcpHandler } from "@modelcontextprotocol/server"
-import * as Sentry from "@sentry/tanstackstart-react"
 import { createFileRoute } from "@tanstack/react-router"
-import { waitUntil } from "@vercel/functions"
-import { flushTelemetry } from "@/instrument-sentry"
+import { captureException } from "@/instrument"
 import { isSurfaceEnabled } from "@/lib/agent.config"
 import { siteUrlFromRequest } from "@/lib/base-path"
 import { discoveryJson, mcpWellKnown } from "@/lib/mcp-discovery"
@@ -66,8 +64,7 @@ export async function handleMcp(request: Request): Promise<Response> {
                 pending.push(error)
                 return
             }
-            Sentry.captureException(error)
-            waitUntil(flushTelemetry())
+            captureException(error, { request })
         },
     })
     let status: number | undefined
@@ -79,8 +76,7 @@ export async function handleMcp(request: Request): Promise<Response> {
         const held = pending
         pending = null
         if (status === undefined || status < 400 || status >= 500) {
-            for (const error of held) Sentry.captureException(error)
-            if (held.length > 0) waitUntil(flushTelemetry())
+            for (const error of held) captureException(error, { request })
         }
         await handler.close()
     }

@@ -40,7 +40,7 @@
         "next-themes": "^0.4.6",
         "parse5": "^8.1.0",
         "pg": "^8.23.1",
-        "posthog-node": "^5.63.0",
+        "posthog-node": "^6.7.0",
         "property-information": "^7.2.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -1696,21 +1696,11 @@
       {},
       "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="
     ],
-    "@posthog/core": [
-      "@posthog/core@1.67.1",
-      "",
-      {
-        "dependencies": {
-          "@posthog/types": "^1.423.0"
-        }
-      },
-      "sha512-Fq8YySx3G2ggxKV/dLf5nfbQocB3/yU6TNSGIyRvVynizrIW8tZfB2HQ/13cY61PoU+cNzvKch+B7Ac+OUkORw=="
-    ],
     "@posthog/types": [
-      "@posthog/types@1.423.0",
+      "@posthog/types@1.428.1",
       "",
       {},
-      "sha512-4gzXyyXKN6mktVoQQkeIlgAva054P99sUSvVGHd0/mDBYuk3gz2ZDHhPOP5C1j2cl+7Dtu2BeBJr4LfILptm/w=="
+      "sha512-Aq35UVDX/fUIlsfIYtau18Rn10ZCcNy9fEwkED6GfsvCjYn+VGE1EtXj/qZN+3RmBkltBxRAzNw2XTXgxuXD7Q=="
     ],
     "@radix-ui/number": [
       "@radix-ui/number@1.1.3",
@@ -5253,16 +5243,6 @@
       {},
       "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="
     ],
-    "dompurify": [
-      "dompurify@3.4.17",
-      "",
-      {
-        "optionalDependencies": {
-          "@types/trusted-types": "^2.0.7"
-        }
-      },
-      "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w=="
-    ],
     "drizzle-kit": [
       "drizzle-kit@1.0.0-rc.4",
       "",
@@ -8198,22 +8178,24 @@
       "sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ=="
     ],
     "posthog-node": [
-      "posthog-node@5.63.1",
+      "posthog-node@6.7.0",
       "",
       {
         "dependencies": {
-          "@posthog/core": "^1.64.1"
+          "@posthog/core": "^1.71.5"
         },
         "peerDependencies": {
           "@opentelemetry/api": "^1.2.0",
+          "@react-email/render": "^2.1.0",
           "rxjs": "^7.0.0"
         },
         "optionalPeers": [
           "@opentelemetry/api",
+          "@react-email/render",
           "rxjs"
         ]
       },
-      "sha512-CwJ1JEbFYtXYf8rctJdQy8S61bGNenqf1lBd5xw9z6MGMlfRwtWRrs96D3I3yV5MzKPctyGp0wPtYSTECBcLbQ=="
+      "sha512-EK+VhBgOcM1pb0N3nTAgLq5ApA0X/GsnQKjvzvF6MMdg16IJiHmyfEI0aCMZ17eyMeuDSnbYizDc8PnSWzO6UA=="
     ],
     "prebuild-install": [
       "prebuild-install@7.1.3",
@@ -10603,6 +10585,16 @@
       {},
       "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="
     ],
+    "mermaid/dompurify": [
+      "dompurify@3.4.17",
+      "",
+      {
+        "optionalDependencies": {
+          "@types/trusted-types": "^2.0.7"
+        }
+      },
+      "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w=="
+    ],
     "mermaid/katex": [
       "katex@0.18.10",
       "",
@@ -10696,6 +10688,16 @@
       "",
       {},
       "sha512-VpZrUqU5A69eQyW2c5CA1jtLecCsN2U/bD6VilrFDWq5+5UIEVO7nazS3TEcHf1zuPYO/sqGvUvW62g86RXZuA=="
+    ],
+    "posthog-node/@posthog/core": [
+      "@posthog/core@1.71.5",
+      "",
+      {
+        "dependencies": {
+          "@posthog/types": "^1.428.1"
+        }
+      },
+      "sha512-Pb4naVWUO6EwdlB1PkBp0sQxQVCTFPCYD1uHIktlIOWbsiwxz85KyHjrGMaj80evf6H4dC7IJXXMQMXi0jInSQ=="
     ],
     "prebuild-install/minimist": [
       "minimist@1.2.8",

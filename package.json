@@ -14,7 +14,7 @@
     ],
     "exports": {
         "./audit": {
-            "types": "./dist/audit/node-entry.d.ts",
+            "types": "./dist/audit/audit/node-entry.d.ts",
             "default": "./dist/audit/index.js"
         },
         "./ingest": "./src/ingest/index.ts",

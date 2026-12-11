@@ -77,9 +77,25 @@ describe("migration overlay", () => {
 
         await expect(
             copyMigrationOverlay({ outputRoot: output, repositoryRoot: repo }),
-        ).rejects.toThrow("escapes the repository")
+        ).rejects.toThrow("contains a symbolic link")
         await expect(
             readFile(join(outside, "start.mdx"), "utf8"),
+        ).rejects.toThrow()
+    })
+
+    it("refuses in-repository destination directory symlinks", async () => {
+        const output = await mkdtemp(join(tmpdir(), "margin-output-"))
+        const repo = await mkdtemp(join(tmpdir(), "margin-repo-"))
+        await mkdir(join(output, "guides"), { recursive: true })
+        await mkdir(join(repo, "real-guides"), { recursive: true })
+        await writeFile(join(output, "guides", "start.mdx"), "# Start\n")
+        await symlink(join(repo, "real-guides"), join(repo, "guides"))
+
+        await expect(
+            copyMigrationOverlay({ outputRoot: output, repositoryRoot: repo }),
+        ).rejects.toThrow("contains a symbolic link")
+        await expect(
+            readFile(join(repo, "real-guides", "start.mdx"), "utf8"),
         ).rejects.toThrow()
     })
 })

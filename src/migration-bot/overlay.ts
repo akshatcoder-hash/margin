@@ -1,11 +1,4 @@
-import {
-    copyFile,
-    lstat,
-    mkdir,
-    readdir,
-    realpath,
-    stat,
-} from "node:fs/promises"
+import { copyFile, lstat, mkdir, readdir, realpath } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { errorCode } from "../lib/error-code.ts"
 
@@ -69,7 +62,11 @@ async function ensureRepositoryDirectory(input: {
     for (const part of parts) {
         const next = join(current, part)
         try {
-            const info = await stat(next)
+            const info = await lstat(next)
+            if (info.isSymbolicLink())
+                throw new Error(
+                    `Migration output destination contains a symbolic link: ${next}`,
+                )
             if (!info.isDirectory())
                 throw new Error(
                     `Migration output destination is not a directory: ${next}`,

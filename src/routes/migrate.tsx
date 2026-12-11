@@ -227,7 +227,11 @@ function MigratePage() {
     }
 
     return (
-        <main className="min-h-screen bg-fd-background text-fd-foreground">
+        <main
+            id="nd-page"
+            className="min-h-screen bg-fd-background text-fd-foreground"
+            style={{ maxWidth: "none" }}
+        >
             <header className="border-fd-border border-b">
                 <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
                     <a

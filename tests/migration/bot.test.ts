@@ -21,6 +21,7 @@ function fakeExec(
         cachedDiffCode?: number
         ignoredOutput?: string
         forkPr?: boolean
+        extraOutputFile?: string
     } = {},
 ): ExecCommand {
     return async ({ command, args }) => {
@@ -28,11 +29,17 @@ function fakeExec(
         if (command === "git") {
             if (args[0] === "diff")
                 return result({ code: options.cachedDiffCode ?? 1 })
-            if (args[0] === "check-ignore")
+            if (args[0] === "check-ignore") {
+                if (args.some((arg) => arg.startsWith(":")))
+                    return result({
+                        code: 128,
+                        stderr: "fatal: Invalid pathspec magic",
+                    })
                 return result({
                     code: options.ignoredOutput ? 0 : 1,
                     stdout: options.ignoredOutput ?? "",
                 })
+            }
             if (args[0] === "ls-remote")
                 return result({
                     stdout: options.existingRemoteBranch
@@ -83,6 +90,11 @@ function fakeExec(
                 join(output, "guides", "start.mdx"),
                 "---\ntitle: Start\n---\n\n# Start\n",
             )
+            if (options.extraOutputFile)
+                await writeFile(
+                    join(output, options.extraOutputFile),
+                    "extra output\n",
+                )
             await writeFile(
                 reportPath,
                 JSON.stringify({
@@ -261,6 +273,32 @@ describe("migration bot orchestration", () => {
         ).rejects.toThrow()
         expect(calls.some((call) => call.startsWith("git add"))).toBe(false)
         expect(calls.some((call) => call.includes("git push"))).toBe(false)
+    })
+
+    it("accepts output paths beginning with a colon", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: ".",
+            branch: "margin/mintlify-migration",
+            baseBranch: "main",
+            createPr: false,
+            generateAgentContext: true,
+            exec: fakeExec(calls, { extraOutputFile: ":(draft).png" }),
+        })
+
+        expect(migration.status).toBe("applied")
+        await expect(
+            readFile(join(repo, ":(draft).png"), "utf8"),
+        ).resolves.toBe("extra output\n")
     })
 
     it("resets an existing bot branch when regenerated output is unchanged", async () => {

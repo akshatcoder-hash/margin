@@ -110,7 +110,7 @@ async function ignoredOutputFiles(
 ): Promise<string[]> {
     const ignored: string[] = []
     for (let index = 0; index < files.length; index += 100) {
-        const chunk = files.slice(index, index + 100)
+        const chunk = files.slice(index, index + 100).map((file) => `./${file}`)
         const checked = await git(exec, repositoryRoot, [
             "check-ignore",
             "--",
@@ -120,8 +120,10 @@ async function ignoredOutputFiles(
             ignored.push(
                 ...checked.stdout
                     .split("\n")
-                    .map((file) => file.trim())
-                    .filter(Boolean),
+                    .filter(Boolean)
+                    .map((file) =>
+                        file.startsWith("./") ? file.slice(2) : file,
+                    ),
             )
         else if (checked.code !== 1)
             throw new MigrationBotError(

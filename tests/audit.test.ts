@@ -481,6 +481,40 @@ describe("margin audit engine", () => {
 
         expect(rules(report)).not.toContain("navigation-page-missing")
     })
+
+    it("uses the explicitly selected mint.json for OpenAPI discovery", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-config-selection-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "Docs Config",
+            description: "docs.json OpenAPI selection fixture documentation.",
+            navigation: { groups: [{ group: "Start", pages: ["index"] }] },
+        })
+        await writeDocsFile(
+            dir,
+            "mint.json",
+            JSON.stringify({
+                name: "Mint Config",
+                description:
+                    "mint.json OpenAPI selection fixture documentation.",
+                navigation: {
+                    groups: [
+                        {
+                            group: "API",
+                            openapi: "specs/public.yml",
+                            pages: ["GET /users"],
+                        },
+                    ],
+                },
+            }),
+        )
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir, { configPath: "mint.json" })
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{

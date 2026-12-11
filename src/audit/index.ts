@@ -918,7 +918,11 @@ async function collectOpenapiNavigationModel(input: {
         { path: parsePath, kind: "text", content: input.configContent },
     ]
     for (const path of [...new Set(input.openapiPaths)].sort()) {
-        if (path === configPath || (!standardConfig && path === "docs.json"))
+        if (
+            path === configPath ||
+            (configPath === "mint.json" && path === "docs.json") ||
+            (!standardConfig && path === "docs.json")
+        )
             continue
         const content = /\.json$/i.test(path)
             ? await readFile(join(input.root, path), "utf8").catch(() => "")

@@ -43,6 +43,22 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Require write permission for comment triggers
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+        run: |
+          set -euo pipefail
+          permission="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${COMMENTER}/permission" --jq .permission)"
+          case "$permission" in
+            admin|maintain|write) ;;
+            *)
+              echo "Commenter ${COMMENTER} has ${permission} access; write access is required."
+              exit 1
+              ;;
+          esac
+
       - id: migration
         uses: maniculehq/margin/actions/mintlify-migration@main
         with:

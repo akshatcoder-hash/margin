@@ -11,6 +11,9 @@ describe("Mintlify migration workflow assets", () => {
         expect(workflow).toContain("pull-requests: write")
         expect(workflow).toContain("issues: write")
         expect(workflow).not.toMatch(/gh pr merge|merge --auto/i)
+        expect(workflow).toContain("collaborators/")
+        expect(workflow).toContain("/permission")
+        expect(workflow).toContain("admin|maintain|write")
     })
 
     it("keeps the action as orchestration around the bot entrypoint", async () => {

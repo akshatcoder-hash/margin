@@ -16,6 +16,7 @@ import { Route as FaviconDoticoRouteImport } from './routes/favicon[.]ico'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
+import { Route as MigrateRouteImport } from './routes/migrate'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotmdRouteImport } from './routes/sitemap[.]md'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -47,6 +48,9 @@ import { Route as DotwellKnownSkillsIndexDotjsonRouteImport } from './routes/[.]
 import { Route as ApiAgentEventRouteImport } from './routes/api/agent.event'
 import { Route as ApiAgentFeedbackRouteImport } from './routes/api/agent.feedback'
 import { Route as ApiMcpServerCardRouteImport } from './routes/api/mcp.server-card'
+import { Route as ApiMigrateBadgeDotsvgRouteImport } from './routes/api/migrate/badge[.]svg'
+import { Route as ApiMigrateDispatchRouteImport } from './routes/api/migrate/dispatch'
+import { Route as ApiMigratePreviewRouteImport } from './routes/api/migrate/preview'
 import { Route as OgDocsSplatRouteImport } from './routes/og/docs/$'
 import { Route as DotwellKnownAgentSkillsNameFileRouteImport } from './routes/[.]well-known/agent-skills/$name/$file'
 import { Route as DotwellKnownSkillsNameFileRouteImport } from './routes/[.]well-known/skills/$name/$file'
@@ -85,6 +89,11 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
 const ManifestDotwebmanifestRoute = ManifestDotwebmanifestRouteImport.update({
   id: '/manifest.webmanifest',
   path: '/manifest.webmanifest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MigrateRoute = MigrateRouteImport.update({
+  id: '/migrate',
+  path: '/migrate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -251,6 +260,21 @@ const ApiMcpServerCardRoute = ApiMcpServerCardRouteImport.update({
   path: '/server-card',
   getParentRoute: () => ApiMcpRoute,
 } as any)
+const ApiMigrateBadgeDotsvgRoute = ApiMigrateBadgeDotsvgRouteImport.update({
+  id: '/api/migrate/badge.svg',
+  path: '/api/migrate/badge.svg',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateDispatchRoute = ApiMigrateDispatchRouteImport.update({
+  id: '/api/migrate/dispatch',
+  path: '/api/migrate/dispatch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigratePreviewRoute = ApiMigratePreviewRouteImport.update({
+  id: '/api/migrate/preview',
+  path: '/api/migrate/preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OgDocsSplatRoute = OgDocsSplatRouteImport.update({
   id: '/og/docs/$',
   path: '/og/docs/$',
@@ -282,6 +306,7 @@ export interface FileRoutesByFullPath {
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
+  '/migrate': typeof MigrateRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.md': typeof SitemapDotmdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -313,6 +338,9 @@ export interface FileRoutesByFullPath {
   '/api/agent/event': typeof ApiAgentEventRoute
   '/api/agent/feedback': typeof ApiAgentFeedbackRoute
   '/api/mcp/server-card': typeof ApiMcpServerCardRoute
+  '/api/migrate/badge.svg': typeof ApiMigrateBadgeDotsvgRoute
+  '/api/migrate/dispatch': typeof ApiMigrateDispatchRoute
+  '/api/migrate/preview': typeof ApiMigratePreviewRoute
   '/og/docs/$': typeof OgDocsSplatRoute
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
@@ -326,6 +354,7 @@ export interface FileRoutesByTo {
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
+  '/migrate': typeof MigrateRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.md': typeof SitemapDotmdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -357,6 +386,9 @@ export interface FileRoutesByTo {
   '/api/agent/event': typeof ApiAgentEventRoute
   '/api/agent/feedback': typeof ApiAgentFeedbackRoute
   '/api/mcp/server-card': typeof ApiMcpServerCardRoute
+  '/api/migrate/badge.svg': typeof ApiMigrateBadgeDotsvgRoute
+  '/api/migrate/dispatch': typeof ApiMigrateDispatchRoute
+  '/api/migrate/preview': typeof ApiMigratePreviewRoute
   '/og/docs/$': typeof OgDocsSplatRoute
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
@@ -371,6 +403,7 @@ export interface FileRoutesById {
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
+  '/migrate': typeof MigrateRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.md': typeof SitemapDotmdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -402,6 +435,9 @@ export interface FileRoutesById {
   '/api/agent/event': typeof ApiAgentEventRoute
   '/api/agent/feedback': typeof ApiAgentFeedbackRoute
   '/api/mcp/server-card': typeof ApiMcpServerCardRoute
+  '/api/migrate/badge.svg': typeof ApiMigrateBadgeDotsvgRoute
+  '/api/migrate/dispatch': typeof ApiMigrateDispatchRoute
+  '/api/migrate/preview': typeof ApiMigratePreviewRoute
   '/og/docs/$': typeof OgDocsSplatRoute
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
@@ -417,6 +453,7 @@ export interface FileRouteTypes {
     | '/llms-full.txt'
     | '/llms.txt'
     | '/manifest.webmanifest'
+    | '/migrate'
     | '/robots.txt'
     | '/sitemap.md'
     | '/sitemap.xml'
@@ -448,6 +485,9 @@ export interface FileRouteTypes {
     | '/api/agent/event'
     | '/api/agent/feedback'
     | '/api/mcp/server-card'
+    | '/api/migrate/badge.svg'
+    | '/api/migrate/dispatch'
+    | '/api/migrate/preview'
     | '/og/docs/$'
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
@@ -461,6 +501,7 @@ export interface FileRouteTypes {
     | '/llms-full.txt'
     | '/llms.txt'
     | '/manifest.webmanifest'
+    | '/migrate'
     | '/robots.txt'
     | '/sitemap.md'
     | '/sitemap.xml'
@@ -492,6 +533,9 @@ export interface FileRouteTypes {
     | '/api/agent/event'
     | '/api/agent/feedback'
     | '/api/mcp/server-card'
+    | '/api/migrate/badge.svg'
+    | '/api/migrate/dispatch'
+    | '/api/migrate/preview'
     | '/og/docs/$'
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
@@ -505,6 +549,7 @@ export interface FileRouteTypes {
     | '/llms-full.txt'
     | '/llms.txt'
     | '/manifest.webmanifest'
+    | '/migrate'
     | '/robots.txt'
     | '/sitemap.md'
     | '/sitemap.xml'
@@ -536,6 +581,9 @@ export interface FileRouteTypes {
     | '/api/agent/event'
     | '/api/agent/feedback'
     | '/api/mcp/server-card'
+    | '/api/migrate/badge.svg'
+    | '/api/migrate/dispatch'
+    | '/api/migrate/preview'
     | '/og/docs/$'
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
@@ -550,6 +598,7 @@ export interface RootRouteChildren {
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
+  MigrateRoute: typeof MigrateRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotmdRoute: typeof SitemapDotmdRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -578,6 +627,9 @@ export interface RootRouteChildren {
   DotwellKnownSkillsIndexDotjsonRoute: typeof DotwellKnownSkillsIndexDotjsonRoute
   ApiAgentEventRoute: typeof ApiAgentEventRoute
   ApiAgentFeedbackRoute: typeof ApiAgentFeedbackRoute
+  ApiMigrateBadgeDotsvgRoute: typeof ApiMigrateBadgeDotsvgRoute
+  ApiMigrateDispatchRoute: typeof ApiMigrateDispatchRoute
+  ApiMigratePreviewRoute: typeof ApiMigratePreviewRoute
   OgDocsSplatRoute: typeof OgDocsSplatRoute
   DotwellKnownAgentSkillsNameFileRoute: typeof DotwellKnownAgentSkillsNameFileRoute
   DotwellKnownSkillsNameFileRoute: typeof DotwellKnownSkillsNameFileRoute
@@ -633,6 +685,13 @@ declare module '@tanstack/react-router' {
       path: '/manifest.webmanifest'
       fullPath: '/manifest.webmanifest'
       preLoaderRoute: typeof ManifestDotwebmanifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/migrate': {
+      id: '/migrate'
+      path: '/migrate'
+      fullPath: '/migrate'
+      preLoaderRoute: typeof MigrateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -852,6 +911,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMcpServerCardRouteImport
       parentRoute: typeof ApiMcpRoute
     }
+    '/api/migrate/badge.svg': {
+      id: '/api/migrate/badge.svg'
+      path: '/api/migrate/badge.svg'
+      fullPath: '/api/migrate/badge.svg'
+      preLoaderRoute: typeof ApiMigrateBadgeDotsvgRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/dispatch': {
+      id: '/api/migrate/dispatch'
+      path: '/api/migrate/dispatch'
+      fullPath: '/api/migrate/dispatch'
+      preLoaderRoute: typeof ApiMigrateDispatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/preview': {
+      id: '/api/migrate/preview'
+      path: '/api/migrate/preview'
+      fullPath: '/api/migrate/preview'
+      preLoaderRoute: typeof ApiMigratePreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/docs/$': {
       id: '/og/docs/$'
       path: '/og/docs/$'
@@ -917,6 +997,7 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
+  MigrateRoute: MigrateRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotmdRoute: SitemapDotmdRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
@@ -946,6 +1027,9 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownSkillsIndexDotjsonRoute: DotwellKnownSkillsIndexDotjsonRoute,
   ApiAgentEventRoute: ApiAgentEventRoute,
   ApiAgentFeedbackRoute: ApiAgentFeedbackRoute,
+  ApiMigrateBadgeDotsvgRoute: ApiMigrateBadgeDotsvgRoute,
+  ApiMigrateDispatchRoute: ApiMigrateDispatchRoute,
+  ApiMigratePreviewRoute: ApiMigratePreviewRoute,
   OgDocsSplatRoute: OgDocsSplatRoute,
   DotwellKnownAgentSkillsNameFileRoute: DotwellKnownAgentSkillsNameFileRoute,
   DotwellKnownSkillsNameFileRoute: DotwellKnownSkillsNameFileRoute,

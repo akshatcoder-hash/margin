@@ -9,6 +9,19 @@ Publish your existing Mintlify documentation with Margin without converting `doc
 Migrate my Mintlify docs to Margin. Fetch https://margin.manicule.com/docs/migrate-from-mintlify.md and follow it.
 </Prompt>
 
+## Use the 1-click migration flow
+
+A Margin deployment can host `/migrate`, a lightweight web flow for repository owners. The flow accepts `owner/repo` or a GitHub URL, previews the detected docs root and agent-readability audit, and dispatches the target repository's `mintlify-migration.yml` workflow. Deep links use `/migrate?repo=owner/repo`; the same page emits Markdown and HTML badge snippets for READMEs and migration trackers.
+
+The web flow does not duplicate the migration engine. The core migration contract is `bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>`; the audit contract is `margin audit [docs-dir] [--format human|json] [--fail-under <0-100>]`; the pull-request workflow is `.github/workflows/mintlify-migration.yml` in the target repository. Dispatch uses empty `source-path`, `target-path`, and `base-branch` inputs by default so the workflow auto-detects the docs root and overlay destination.
+
+For hosted dispatch, configure one credential model:
+
+- **GitHub App (recommended):** set `MIGRATION_GITHUB_APP_ID` and `MIGRATION_GITHUB_APP_PRIVATE_KEY` on the Margin deployment, and set `MIGRATION_GITHUB_APP_INSTALL_URL` to the app's public installation URL. The app needs Actions: write and Metadata: read to dispatch the target repository workflow. Install it on each target repository. The workflow itself needs `contents: write`, `pull-requests: write`, and `issues: write` when it runs.
+- **Token (testing only):** set `MIGRATION_GITHUB_TOKEN` to a credential allowed to dispatch Actions in the target repositories. Do not put this token in client-side code or repository documentation.
+
+Without one of those server-side credentials, `/migrate` still previews public repositories and shows the manual workflow URL instead of pretending that a migration started. `MIGRATION_PREVIEW_FIXTURE=1` is a development-only switch that serves the explicit interface fixture; it is never a substitute for live repository data in production.
+
 ## Publish your existing documentation
 
 1. Retain the source layout. Keep `docs.json`, MDX pages, snippets, local images, and OpenAPI files together with their relative paths intact. Put `docs.json` at the documentation folder's root. Do not rename `docs.json` or add an `x-margin` block just to migrate. Margin also reads `mint.json` as a legacy fallback when `docs.json` is absent.

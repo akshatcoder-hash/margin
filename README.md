@@ -79,6 +79,9 @@ counts. See the [audit guide](docs/agents/audit.mdx).
   icons, and environment variables
 - [Deployment](docs/deploy/self-host.mdx): Vercel, self-hosting, content versions, and
   rollbacks
+- [Migrate from Mintlify](docs/migrate-from-mintlify.mdx) and
+  [migration automation](docs/migrate-automation.mdx): compatibility,
+  pull-request workflows, and agent-context generation
 - [Extensions](docs/extend/extensions.mdx): replace request policy, site resolution,
   and telemetry
 - [Agents](docs/agents/overview.mdx) and [link relations](docs/agents/link-relations.mdx):

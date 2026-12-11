@@ -1,0 +1,143 @@
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import {
+    type ExecCommand,
+    type ExecResult,
+    runMigrationBot,
+} from "@/migration-bot/bot"
+
+function result(partial: Partial<ExecResult>): ExecResult {
+    return { code: 0, stdout: "", stderr: "", ...partial }
+}
+
+function fakeExec(
+    calls: string[],
+    options: { existingRemoteBranch?: boolean; existingPr?: boolean } = {},
+): ExecCommand {
+    return async ({ command, args }) => {
+        calls.push([command, ...args].join(" "))
+        if (command === "git") {
+            if (args[0] === "diff") return result({ code: 1 })
+            if (args[0] === "ls-remote")
+                return result({
+                    stdout: options.existingRemoteBranch
+                        ? "0123456789abcdef\trefs/heads/margin/mintlify-migration\n"
+                        : "",
+                })
+            return result({})
+        }
+        if (command === "gh") {
+            if (args[0] === "pr" && args[1] === "list")
+                return result({
+                    stdout: options.existingPr
+                        ? JSON.stringify([
+                              {
+                                  number: 42,
+                                  url: "https://github.com/example/repo/pull/42",
+                              },
+                          ])
+                        : "[]",
+                })
+            if (args[0] === "pr" && args[1] === "create")
+                return result({
+                    stdout: "https://github.com/example/repo/pull/42\n",
+                })
+            return result({})
+        }
+        if (command === "bun") {
+            const output = args[args.indexOf("--out") + 1]
+            const reportPath = args[args.indexOf("--json") + 1]
+            if (!output || !reportPath) return result({ code: 1 })
+            await mkdir(join(output, "guides"), { recursive: true })
+            await writeFile(
+                join(output, "docs.json"),
+                JSON.stringify({ name: "Fake Docs" }),
+            )
+            await writeFile(
+                join(output, "guides", "start.mdx"),
+                "---\ntitle: Start\n---\n\n# Start\n",
+            )
+            await writeFile(
+                reportPath,
+                JSON.stringify({
+                    files: ["docs.json", "guides/start.mdx"],
+                    warnings: [],
+                }),
+            )
+            return result({})
+        }
+        return result({ code: 127, stderr: `unexpected command ${command}` })
+    }
+}
+
+describe("migration bot orchestration", () => {
+    it("invokes the external pipeline, overlays output, and upserts a PR", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: ".",
+            branch: "margin/mintlify-migration",
+            baseBranch: "main",
+            createPr: true,
+            generateAgentContext: true,
+            exec: fakeExec(calls),
+        })
+
+        expect(migration.status).toBe("pr-created")
+        expect(migration.prUrl).toBe("https://github.com/example/repo/pull/42")
+        expect(migration.prNumber).toBe(42)
+        const migrationCall = calls.find((call) =>
+            call.startsWith("bun run migrate:mintlify"),
+        )
+        expect(migrationCall).toContain(`--source ${repo}`)
+        expect(migrationCall).toContain(" --out ")
+        expect(migrationCall).toContain(" --json ")
+        expect(calls.some((call) => call.includes("gh pr create"))).toBe(true)
+        expect(calls.some((call) => call.includes("gh pr merge"))).toBe(false)
+        await expect(
+            readFile(join(repo, ".cursorrules"), "utf8"),
+        ).resolves.toContain("Fake Docs")
+    })
+
+    it("updates the existing bot branch and pull request idempotently", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: ".",
+            branch: "margin/mintlify-migration",
+            baseBranch: "main",
+            createPr: true,
+            generateAgentContext: true,
+            exec: fakeExec(calls, {
+                existingRemoteBranch: true,
+                existingPr: true,
+            }),
+        })
+
+        expect(migration.status).toBe("pr-updated")
+        expect(migration.prNumber).toBe(42)
+        expect(
+            calls.some((call) => call.includes("push --force-with-lease")),
+        ).toBe(true)
+        expect(calls.some((call) => call.includes("gh pr edit 42"))).toBe(true)
+        expect(calls.some((call) => call.includes("gh pr create"))).toBe(false)
+    })
+})

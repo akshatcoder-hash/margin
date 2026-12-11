@@ -1,0 +1,73 @@
+---
+title: Automate Mintlify migration PRs
+description: Detect Mintlify documentation, run the migration pipeline, and review converted output in a pull request.
+---
+
+Margin's migration workflow turns a Mintlify documentation repository into a reviewable pull request. It detects the documentation root, invokes the migration pipeline as an external command, applies converted output on a bot-owned branch, and writes repository-specific agent context. The workflow does not implement the conversion engine and does not auto-merge.
+
+## Before you start
+
+The workflow requires a Margin ref containing the migration pipeline contract:
+
+```sh
+bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>
+```
+
+The pipeline is local-only, never mutates `--source`, and writes a versioned JSON report. The workflow treats conversion diagnostics as pipeline output; it does not reimplement conversion or validation.
+
+## Set up the workflow
+
+1. Copy `examples/workflows/mintlify-migration.yml` from the Margin repository to `.github/workflows/mintlify-migration.yml` in the Mintlify documentation repository.
+2. Pin `maniculehq/margin/actions/mintlify-migration@main` to a reviewed Margin commit instead of `main`, or set the action's `margin-ref` input to that commit.
+3. Run the workflow manually from GitHub's Actions tab. Owners, members, and collaborators can also comment `/margin migrate` on an issue.
+4. Review the pull request titled **Migrate Mintlify documentation to Margin**. Merge it only after checking warnings, changed files, and real ingest/build validation.
+
+The action implementation lives at `actions/mintlify-migration/action.yml` for review and reuse.
+
+## Configure inputs
+
+| Input | Default | Behavior |
+| --- | --- | --- |
+| `source-path` | auto-detect | Docs root containing `docs.json` or `mint.json`. Auto-detection checks the repository root and first-level directories; multiple matches fail rather than guessing. |
+| `target-path` | detected docs root | Repository-relative directory receiving the converted overlay. |
+| `base-branch` | repository default | Pull request base branch. |
+| `branch` | `margin/mintlify-migration` | Bot-owned branch. It must use the `margin/` prefix so the workflow cannot reset a user branch. |
+| `generate-agent-context` | `true` | Generate `.cursorrules` and reusable agent prompts in the migration output. |
+| `create-pr` | `true` | Commit and push the migration branch, then create or update the pull request. |
+
+## Understand safety and idempotency
+
+The overlay is non-destructive: files emitted by the converter overwrite the same paths on the migration branch, while files absent from the converter output are left in place. The bot does not delete source files. Each run resets only the bot-owned `margin/*` branch to the base branch before applying fresh output, so reruns are idempotent and update the same pull request instead of opening duplicates. If conversion produces no diff, the run reports `up-to-date` and opens nothing.
+
+Failure behavior is conservative. The target checkout must be clean, detection must find exactly one documentation root unless `source-path` is explicit, the migration report must be valid JSON, and converter-reported errors stop the run. The remote branch and pull request are touched only after conversion, agent-context generation, overlay copying, and a successful local commit. A failed run therefore leaves the source branch and existing review pull request untouched.
+
+## Token, permissions, and secrets
+
+The workflow uses GitHub's automatic token. Do not hardcode a token or commit credentials.
+
+| Permission | Why it is required |
+| --- | --- |
+| `contents: write` | Create and push the bot-owned migration branch. |
+| `pull-requests: write` | Create or update the migration pull request. |
+| `issues: write` | Post success/failure feedback when the run was triggered by an issue comment. |
+
+No additional secret is required when the public `maniculehq/margin` toolkit is used. The automatic `GITHUB_TOKEN` is scoped to the target repository and cannot read an unrelated private toolkit repository; keep the toolkit public, vendor the workflow, or use a toolkit copy the workflow can already access. Protected branch rules still apply to the resulting pull request, and reviews/status checks can remain required.
+
+Issue-comment triggering is restricted to comments whose author association is owner, member, or collaborator. Manual workflow dispatch remains controlled by the repository's normal Actions permissions.
+
+## Generated agent context
+
+When `generate-agent-context` is enabled, the bot writes these deterministic files into the migration output:
+
+- `.cursorrules` — concise repository-specific rules for Cursor-compatible agents.
+- `.agents/prompts/margin-docs-maintenance.md` — a reusable prompt for ongoing documentation maintenance.
+- `.agents/prompts/margin-migration-review.md` — a reusable prompt for reviewing the migration before merge.
+
+The generator reads frontmatter, page titles, descriptions, navigation order, and the site name from the target docs tree. It does not use network access or a model. To regenerate or verify the files locally from a Margin checkout, run:
+
+```sh
+bun scripts/generate-agent-context.ts --docs-dir docs --out-dir .
+bun scripts/generate-agent-context.ts --docs-dir docs --out-dir . --check
+```
+
+`--check` exits nonzero when the generated files are out of date. These files guide coding agents; they are not evidence that the migrated documentation renders.

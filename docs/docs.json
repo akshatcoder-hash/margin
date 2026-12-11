@@ -15,7 +15,8 @@
                             "index",
                             "quickstart",
                             "local-development",
-                            "migrate-from-mintlify"
+                            "migrate-from-mintlify",
+                            "migrate-automation"
                         ]
                     },
                     {

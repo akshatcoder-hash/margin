@@ -7,6 +7,7 @@ import {
     useState,
 } from "react"
 import { buttonVariants } from "@/components/ui/button"
+import { useBasePath, withBase } from "@/lib/base-path"
 import { cn } from "@/lib/cn"
 import {
     badgeSnippets,
@@ -19,6 +20,12 @@ type PreviewState =
     | { status: "loading" }
     | { status: "ready"; preview: MigrationPreview }
     | { status: "error"; message: string }
+
+type AuthState = {
+    configured: boolean
+    connected: boolean
+    login: string | null
+}
 
 type DispatchState =
     | { status: "idle" }
@@ -33,7 +40,7 @@ type DispatchState =
           status: "error"
           message: string
           setup?: string[]
-          installUrl?: string | null
+          connectUrl?: string
           manualUrl?: string
       }
 
@@ -65,42 +72,69 @@ function MigratePage() {
     })
     const [origin, setOrigin] = useState("")
     const [copied, setCopied] = useState<string | null>(null)
+    const [authState, setAuthState] = useState<AuthState | null>(null)
+    const base = useBasePath()
 
     useEffect(() => {
         setOrigin(window.location.origin)
     }, [])
 
-    const previewRepository = useCallback(async (value: string) => {
-        setDispatchState({ status: "idle" })
-        setPreviewState({ status: "loading" })
-        try {
-            const response = await fetch(
-                `/api/migrate/preview?repo=${encodeURIComponent(value)}`,
-            )
-            const data = await response.json()
-            if (!response.ok) {
+    const previewRepository = useCallback(
+        async (value: string) => {
+            setDispatchState({ status: "idle" })
+            setPreviewState({ status: "loading" })
+            try {
+                const response = await fetch(
+                    withBase(
+                        `/api/migrate/preview?repo=${encodeURIComponent(value)}`,
+                        base,
+                    ),
+                )
+                const data = await response.json()
+                if (!response.ok) {
+                    setPreviewState({
+                        status: "error",
+                        message:
+                            typeof data?.message === "string"
+                                ? data.message
+                                : "The repository preview could not be completed.",
+                    })
+                    return
+                }
+                setPreviewState({ status: "ready", preview: data })
+            } catch {
                 setPreviewState({
                     status: "error",
                     message:
-                        typeof data?.message === "string"
-                            ? data.message
-                            : "The repository preview could not be completed.",
+                        "The preview request did not reach the server. Check your connection and try again.",
                 })
-                return
             }
-            setPreviewState({ status: "ready", preview: data })
-        } catch {
-            setPreviewState({
-                status: "error",
-                message:
-                    "The preview request did not reach the server. Check your connection and try again.",
-            })
-        }
-    }, [])
+        },
+        [base],
+    )
 
     useEffect(() => {
         if (initialRepo) void previewRepository(initialRepo)
     }, [initialRepo, previewRepository])
+
+    useEffect(() => {
+        let cancelled = false
+        void fetch(withBase("/api/migrate/auth/status", base))
+            .then(async (response) => {
+                if (!response.ok) return
+                const data = await response.json()
+                if (cancelled) return
+                setAuthState({
+                    configured: data?.configured === true,
+                    connected: data?.connected === true,
+                    login: typeof data?.login === "string" ? data.login : null,
+                })
+            })
+            .catch(() => undefined)
+        return () => {
+            cancelled = true
+        }
+    }, [base])
 
     function submitPreview(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -111,16 +145,19 @@ function MigratePage() {
         if (previewState.status !== "ready") return
         setDispatchState({ status: "loading" })
         try {
-            const response = await fetch("/api/migrate/dispatch", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    repo: `${previewState.preview.repo.owner}/${previewState.preview.repo.repo}`,
-                    sourcePath: "",
-                    targetPath: "",
-                    baseBranch: "",
-                }),
-            })
+            const response = await fetch(
+                withBase("/api/migrate/dispatch", base),
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        repo: `${previewState.preview.repo.owner}/${previewState.preview.repo.repo}`,
+                        sourcePath: "",
+                        targetPath: "",
+                        baseBranch: "",
+                    }),
+                },
+            )
             const data = await response.json()
             if (!response.ok) {
                 setDispatchState({
@@ -130,10 +167,10 @@ function MigratePage() {
                             ? data.message
                             : "The migration workflow could not be dispatched yet.",
                     setup: Array.isArray(data?.setup) ? data.setup : undefined,
-                    installUrl:
-                        typeof data?.installUrl === "string"
-                            ? data.installUrl
-                            : null,
+                    connectUrl:
+                        typeof data?.connectUrl === "string"
+                            ? data.connectUrl
+                            : undefined,
                     manualUrl:
                         typeof data?.manualUrl === "string"
                             ? data.manualUrl
@@ -169,11 +206,11 @@ function MigratePage() {
         previewState.status === "ready" ? previewState.preview : null
     const snippets = useMemo(() => {
         if (!preview || !origin) return null
-        return badgeSnippets(origin, {
+        return badgeSnippets(`${origin}${base}`, {
             owner: preview.repo.owner,
             repo: preview.repo.repo,
         })
-    }, [origin, preview])
+    }, [base, origin, preview])
 
     async function copySnippet(key: string, text: string) {
         await navigator.clipboard.writeText(text).catch(() => undefined)
@@ -188,11 +225,14 @@ function MigratePage() {
         >
             <header className="border-fd-border border-b">
                 <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-                    <a href="/" className="font-semibold tracking-tight">
+                    <a
+                        href={withBase("/", base)}
+                        className="font-semibold tracking-tight"
+                    >
                         Margin
                     </a>
                     <a
-                        href="/migrate-from-mintlify"
+                        href={withBase("/migrate-from-mintlify", base)}
                         className="text-fd-muted-foreground text-sm hover:text-fd-foreground"
                     >
                         Migration guide
@@ -289,6 +329,7 @@ function MigratePage() {
                         <PreviewPanel
                             preview={preview}
                             dispatchState={dispatchState}
+                            authState={authState}
                             onDispatch={() => void dispatchMigration()}
                         />
                     ) : (
@@ -378,12 +419,20 @@ function EmptyPanel({ loading }: { loading: boolean }) {
 function PreviewPanel({
     preview,
     dispatchState,
+    authState,
     onDispatch,
 }: {
     preview: MigrationPreview
     dispatchState: DispatchState
+    authState: AuthState | null
     onDispatch: () => void
 }) {
+    const base = useBasePath()
+    const repoSlug = `${preview.repo.owner}/${preview.repo.repo}`
+    const connectUrl = withBase(
+        `/api/migrate/auth/login?repo=${encodeURIComponent(repoSlug)}`,
+        base,
+    )
     const scoreTone =
         preview.audit.score >= 80
             ? "text-emerald-600 dark:text-emerald-300"
@@ -490,19 +539,31 @@ function PreviewPanel({
             </div>
 
             <div className="mt-6 border-fd-border border-t pt-5">
-                <button
-                    type="button"
-                    onClick={onDispatch}
-                    disabled={dispatchState.status === "loading"}
-                    className={cn(
-                        buttonVariants({ variant: "primary" }),
-                        "w-full rounded-xl px-4 py-3",
-                    )}
-                >
-                    {dispatchState.status === "loading"
-                        ? "Dispatching workflow…"
-                        : "Create migration PR"}
-                </button>
+                {authState?.configured && !authState.connected ? (
+                    <a
+                        href={connectUrl}
+                        className={cn(
+                            buttonVariants({ variant: "primary" }),
+                            "block w-full rounded-xl px-4 py-3 text-center",
+                        )}
+                    >
+                        Connect GitHub to create the PR
+                    </a>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={onDispatch}
+                        disabled={dispatchState.status === "loading"}
+                        className={cn(
+                            buttonVariants({ variant: "primary" }),
+                            "w-full rounded-xl px-4 py-3",
+                        )}
+                    >
+                        {dispatchState.status === "loading"
+                            ? "Dispatching workflow…"
+                            : "Create migration PR"}
+                    </button>
+                )}
                 <p className="mt-2 text-center text-fd-muted-foreground text-xs">
                     Uses empty workflow inputs by default so the target-repo
                     workflow auto-detects the docs root and output overlay.
@@ -543,12 +604,15 @@ function PreviewPanel({
                             </ol>
                         ) : null}
                         <div className="mt-3 flex gap-3 text-xs">
-                            {dispatchState.installUrl ? (
+                            {dispatchState.connectUrl ? (
                                 <a
-                                    href={dispatchState.installUrl}
+                                    href={withBase(
+                                        dispatchState.connectUrl,
+                                        base,
+                                    )}
                                     className="underline underline-offset-2"
                                 >
-                                    Install GitHub App
+                                    Connect GitHub
                                 </a>
                             ) : null}
                             {dispatchState.manualUrl ? (

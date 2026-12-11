@@ -537,6 +537,41 @@ describe("margin audit engine", () => {
 
         expect(rules(report)).not.toContain("navigation-page-missing")
     })
+
+    it("uses meta.json version markers for conventional OpenAPI folders", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-version-meta-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "Versioned OpenAPI Docs",
+            description: "Versioned OpenAPI metadata fixture documentation.",
+            navigation: [
+                {
+                    group: "Start",
+                    pages: ["index", { href: "api-reference/list-users" }],
+                },
+            ],
+        })
+        await writeDocsFile(
+            dir,
+            "v1/meta.json",
+            JSON.stringify({ "x-margin-version": "v1" }),
+        )
+        await writeDocsFile(
+            dir,
+            "v2/meta.json",
+            JSON.stringify({ "x-margin-version": "v2" }),
+        )
+        await writeDocsFile(dir, "v1/openapi.yaml", "openapi: 3.0.3\n")
+        await writeDocsFile(dir, "v2/openapi.yaml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+        const missing = report.findings.find(
+            (item) => item.rule === "navigation-page-missing",
+        )
+
+        expect(missing?.message).toContain("api-reference/list-users")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{

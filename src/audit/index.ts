@@ -948,14 +948,21 @@ async function collectOpenapiNavigationModel(input: {
           }
         : config
     const contents = new Map(files.map((file) => [file.path, file.content]))
-    const metas = input.metaPaths.map((path) => {
-        let data: Record<string, unknown> = {}
-        try {
-            const parsed: unknown = JSON.parse(contents.get(path) ?? "")
-            if (isRecord(parsed)) data = parsed
-        } catch {}
-        return { path, data }
-    })
+    const metas = await Promise.all(
+        input.metaPaths.map(async (path) => {
+            let data: Record<string, unknown> = {}
+            try {
+                const content =
+                    contents.get(path) ??
+                    (await readFile(join(input.root, path), "utf8").catch(
+                        () => "",
+                    ))
+                const parsed: unknown = JSON.parse(content)
+                if (isRecord(parsed)) data = parsed
+            } catch {}
+            return { path, data }
+        }),
+    )
     const versionsManifest = discoverVersions({
         pages: input.markdownPaths.map((path) => ({ path })),
         metas,

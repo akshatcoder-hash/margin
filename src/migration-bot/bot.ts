@@ -11,7 +11,11 @@ import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { writeAgentContextFiles } from "../agent-context/generator.ts"
 import { locateMintlifySource, type MintlifySource } from "./detect.ts"
-import { copyMigrationOverlay, normalizeTargetPath } from "./overlay.ts"
+import {
+    copyMigrationOverlay,
+    listMigrationOverlayFiles,
+    normalizeTargetPath,
+} from "./overlay.ts"
 import {
     buildMigrationCommand,
     renderPullRequestBody,
@@ -456,9 +460,9 @@ export async function runMigrationBot(
         )
     }
 
-    const targetPath = options.targetPath
-        ? normalizeTargetPath(options.targetPath)
-        : relative(repositoryRoot, source.root) || "."
+    const targetPath = normalizeTargetPath(
+        options.targetPath || relative(repositoryRoot, source.root) || ".",
+    )
 
     const temp = await mkdtemp(join(tmpdir(), "margin-migration-"))
     const outputRoot = join(temp, "output")
@@ -510,21 +514,25 @@ export async function runMigrationBot(
         const generatedFiles = options.generateAgentContext
             ? await writeAgentContextFiles(outputRoot)
             : []
+        const overlayFiles = await listMigrationOverlayFiles(outputRoot)
+        const targetFiles = overlayFiles.map((file) =>
+            targetPath ? `${targetPath}/${file}` : file,
+        )
+        const ignoredFiles = await ignoredOutputFiles(
+            exec,
+            repositoryRoot,
+            targetFiles,
+        )
+        if (ignoredFiles.length > 0)
+            throw new MigrationBotError(
+                `Migration output paths are ignored by the target repository and will not be published:\n${ignoredFiles.join("\n")}\nUpdate the ignore rules, disable agent-context generation for generated paths, or exclude source files with .mintignore/.docsignore before rerunning.`,
+                3,
+            )
         const copiedFiles = await copyMigrationOverlay({
             outputRoot,
             repositoryRoot,
             targetPath,
         })
-        const ignoredFiles = await ignoredOutputFiles(
-            exec,
-            repositoryRoot,
-            copiedFiles,
-        )
-        if (ignoredFiles.length > 0)
-            throw new MigrationBotError(
-                `Migration output paths are ignored by the target repository and will not be published:\n${ignoredFiles.join("\n")}\nUpdate the ignore rules or exclude those files with .mintignore/.docsignore before rerunning.`,
-                3,
-            )
         const relativeSource = relative(repositoryRoot, source.root) || "."
         const body = renderPullRequestBody({
             sourceRoot: relativeSource,

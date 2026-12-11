@@ -89,6 +89,34 @@ async function ensureRepositoryDirectory(input: {
     }
 }
 
+/** List validated files emitted by the converter, relative to its output
+ * root, without writing anything into the target repository. */
+export async function listMigrationOverlayFiles(
+    outputRootInput: string,
+): Promise<string[]> {
+    const outputRoot = resolve(outputRootInput)
+    const files: string[] = []
+
+    async function walk(directory: string, prefix: string): Promise<void> {
+        for (const entry of await readdir(directory, { withFileTypes: true })) {
+            const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name
+            assertSafeOverlayPath(relativePath)
+            if (entry.isDirectory()) {
+                await walk(join(directory, entry.name), relativePath)
+                continue
+            }
+            if (!entry.isFile())
+                throw new Error(
+                    `Migration output contains a non-regular file: ${relativePath}`,
+                )
+            files.push(relativePath)
+        }
+    }
+
+    await walk(outputRoot, "")
+    return files.sort((a, b) => a.localeCompare(b))
+}
+
 /**
  * Copy the conversion output as a non-destructive overlay. Existing files are
  * overwritten only when the converter emitted the same path; files absent from
@@ -106,48 +134,32 @@ export async function copyMigrationOverlay(input: {
     const targetRoot = resolve(repositoryRoot, targetRelative)
     const copied: string[] = []
 
-    async function walk(directory: string, prefix: string): Promise<void> {
-        for (const entry of await readdir(directory, { withFileTypes: true })) {
-            const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name
-            assertSafeOverlayPath(relativePath)
-            const full = join(directory, entry.name)
-            if (entry.isDirectory()) {
-                await walk(full, relativePath)
-                continue
-            }
-            if (!entry.isFile())
-                throw new Error(
-                    `Migration output contains a non-regular file: ${relativePath}`,
-                )
-            const destination = join(targetRoot, relativePath)
-            await ensureRepositoryDirectory({
-                repositoryRoot,
-                realRepositoryRoot,
-                directory: dirname(destination),
-            })
-            try {
-                const existing = await lstat(destination)
-                if (!existing.isFile())
-                    throw new Error(
-                        `Migration output destination is not a regular file: ${relativePath}`,
-                    )
-            } catch (error) {
-                if (errorCode(error) !== "ENOENT") throw error
-            }
-            await copyFile(full, destination)
-            copied.push(
-                targetRelative
-                    ? `${targetRelative}/${relativePath}`
-                    : relativePath,
-            )
-        }
-    }
-
     await ensureRepositoryDirectory({
         repositoryRoot,
         realRepositoryRoot,
         directory: targetRoot,
     })
-    await walk(outputRoot, "")
+    for (const relativePath of await listMigrationOverlayFiles(outputRoot)) {
+        const source = join(outputRoot, relativePath)
+        const destination = join(targetRoot, relativePath)
+        await ensureRepositoryDirectory({
+            repositoryRoot,
+            realRepositoryRoot,
+            directory: dirname(destination),
+        })
+        try {
+            const existing = await lstat(destination)
+            if (!existing.isFile())
+                throw new Error(
+                    `Migration output destination is not a regular file: ${relativePath}`,
+                )
+        } catch (error) {
+            if (errorCode(error) !== "ENOENT") throw error
+        }
+        await copyFile(source, destination)
+        copied.push(
+            targetRelative ? `${targetRelative}/${relativePath}` : relativePath,
+        )
+    }
     return copied.sort((a, b) => a.localeCompare(b))
 }

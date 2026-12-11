@@ -256,6 +256,9 @@ describe("migration bot orchestration", () => {
                 }),
             }),
         ).rejects.toThrow("ignored by the target repository")
+        await expect(
+            readFile(join(repo, "guides", "start.mdx"), "utf8"),
+        ).rejects.toThrow()
         expect(calls.some((call) => call.startsWith("git add"))).toBe(false)
         expect(calls.some((call) => call.includes("git push"))).toBe(false)
     })

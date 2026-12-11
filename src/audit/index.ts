@@ -330,7 +330,10 @@ function stripMarkdownExtension(path: string): string {
 
 function normalizePageReference(reference: string): string {
     const withoutSuffix = reference.split(/[?#]/, 1)[0] ?? reference
-    const withoutSlash = withoutSuffix.replace(/^\/+/, "")
+    const withoutSlash = withoutSuffix
+        .replaceAll("\\", "/")
+        .replace(/^\/+/, "")
+        .replace(/\/+$/, "")
     const withoutExtension = withoutSlash.replace(/\.mdx?$/i, "")
     if (withoutExtension.endsWith("/index"))
         return withoutExtension.slice(0, -"/index".length)
@@ -354,9 +357,12 @@ async function pathExists(path: string): Promise<boolean> {
 async function scanDocsTree(root: string): Promise<{
     markdownPaths: string[]
     metaPaths: string[]
+    openapiPaths: string[]
+    ignores: (path: string) => boolean
 }> {
     const markdownPaths: string[] = []
     const metaPaths: string[] = []
+    const openapiPaths: string[] = []
     const ignoreMatcher = ignore()
     for (const name of [".docsignore", ".mintignore"]) {
         const path = join(root, name)
@@ -380,11 +386,19 @@ async function scanDocsTree(root: string): Promise<{
             if (ignoreMatcher.ignores(path)) continue
             if (/\.mdx?$/i.test(entry.name)) markdownPaths.push(path)
             else if (entry.name === "meta.json") metaPaths.push(path)
+            else if (OPENAPI_SPEC_EXTENSION.test(entry.name))
+                openapiPaths.push(path)
         }
     }
     markdownPaths.sort()
     metaPaths.sort()
-    return { markdownPaths, metaPaths }
+    openapiPaths.sort()
+    return {
+        markdownPaths,
+        metaPaths,
+        openapiPaths,
+        ignores: (path) => ignoreMatcher.ignores(path),
+    }
 }
 
 async function readSourcePages(
@@ -418,9 +432,8 @@ async function readSourcePages(
 }
 
 function parseFrontmatter(source: string): FrontmatterResult {
-    const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
-        source,
-    )
+    const match =
+        /^\uFEFF?---\r?\n((?:[^\r\n]*\r?\n)*?)---[ \t]*(?:\r?\n|$)/.exec(source)
     if (!match) {
         if (/^\uFEFF?---(?:\r?\n|$)/.test(source))
             return { data: {}, body: source, error: "closing --- not found" }
@@ -486,6 +499,9 @@ const FILLER_PATTERNS = [
 const VAGUE_LINK = /\[(?:click here|here|this|link|read more)\]\([^)]+\)/giu
 const OPENAPI_OPERATION_REFERENCE =
     /^(?:get|post|put|patch|delete|head|options)\s+\//iu
+const OPENAPI_SPEC_PATH =
+    /(^|\/)(?:[\w.-]+\.)?(?:openapi|swagger)\.(?:json|ya?ml)$/iu
+const OPENAPI_SPEC_EXTENSION = /\.(?:json|ya?ml)$/iu
 
 function measureBody(body: string): InternalMetrics {
     const lines = body.split(/\r?\n/)
@@ -846,28 +862,198 @@ function addFileFindings(input: {
     return findings
 }
 
-function collectNavigationReferences(value: unknown): string[] {
-    const references: string[] = []
-    const visit = (node: unknown, key: string | null) => {
-        if (typeof node === "string") {
+function normalizeConfigPath(value: string): string {
+    return value.replaceAll("\\", "/").replace(/^\/+/, "").replace(/\/+$/, "")
+}
+
+function openapiIdFromPath(path: string): string {
+    const filename = path.split("/").at(-1) ?? path
+    const stem = filename
+        .replace(OPENAPI_SPEC_EXTENSION, "")
+        .replace(/\.(openapi|swagger)$/i, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+    return stem === "" || stem === "openapi" || stem === "swagger"
+        ? "api"
+        : stem
+}
+
+function collectOpenapiAliases(
+    config: Record<string, unknown>,
+    openapiPaths: readonly string[],
+): Set<string> {
+    const existing = new Set(openapiPaths.map(normalizeConfigPath))
+    const specs: { id: string; sourcePath: string; basePath: string | null }[] =
+        []
+    const seenSources = new Set<string>()
+    const seenIds = new Set<string>()
+    const addSpec = (input: {
+        id?: string
+        sourcePath: string
+        basePath: string | null
+    }) => {
+        const sourcePath = normalizeConfigPath(input.sourcePath)
+        if (!existing.has(sourcePath) || seenSources.has(sourcePath)) return
+        let id = input.id ?? openapiIdFromPath(sourcePath)
+        if (seenIds.has(id)) id = openapiIdFromPath(sourcePath)
+        if (seenIds.has(id)) return
+        seenIds.add(id)
+        seenSources.add(sourcePath)
+        specs.push({
+            id,
+            sourcePath,
+            basePath:
+                input.basePath === null
+                    ? null
+                    : normalizeConfigPath(input.basePath),
+        })
+    }
+
+    if (Array.isArray(config.openapi)) {
+        for (const entry of config.openapi) {
+            if (typeof entry === "string") {
+                addSpec({
+                    sourcePath: entry,
+                    basePath: "api-reference",
+                })
+                continue
+            }
+            if (!isRecord(entry)) continue
+            if (typeof entry.spec !== "string") continue
+            addSpec({
+                ...(typeof entry.id === "string" ? { id: entry.id } : {}),
+                sourcePath: entry.spec,
+                basePath:
+                    typeof entry.path === "string"
+                        ? entry.path
+                        : "api-reference",
+            })
+        }
+    }
+
+    const collectNavigationSpecRefs = (value: unknown) => {
+        if (Array.isArray(value)) {
+            for (const entry of value) collectNavigationSpecRefs(entry)
+            return
+        }
+        if (!isRecord(value)) return
+        for (const [key, entry] of Object.entries(value)) {
             if (
-                (key === "pages" || key === "page") &&
-                !/^(?:[a-z][a-z\d+.-]*:|#)/iu.test(node) &&
-                !OPENAPI_OPERATION_REFERENCE.test(node)
+                key === "openapi" &&
+                typeof entry === "string" &&
+                OPENAPI_SPEC_EXTENSION.test(entry)
             )
-                references.push(normalizePageReference(node))
+                addSpec({ sourcePath: entry, basePath: null })
+            else collectNavigationSpecRefs(entry)
+        }
+    }
+    collectNavigationSpecRefs(config.navigation)
+
+    const conventionalSpecs = openapiPaths.filter((candidate) =>
+        OPENAPI_SPEC_PATH.test(candidate),
+    )
+    for (const path of conventionalSpecs)
+        addSpec({ sourcePath: path, basePath: null })
+
+    const pending = specs.filter((spec) => spec.basePath === null)
+    for (const spec of pending)
+        spec.basePath =
+            pending.length === 1 ? "api-reference" : `api-reference/${spec.id}`
+
+    const aliases = new Set<string>()
+    for (const spec of specs) {
+        const source = normalizeConfigPath(spec.sourcePath)
+        const sourceWithoutExtension = source.replace(
+            OPENAPI_SPEC_EXTENSION,
+            "",
+        )
+        const basenameWithoutExtension =
+            sourceWithoutExtension.split("/").at(-1) ?? sourceWithoutExtension
+        const basenameWithoutSpecSuffix = basenameWithoutExtension.replace(
+            /\.(openapi|swagger)$/i,
+            "",
+        )
+        for (const alias of [
+            spec.id,
+            spec.basePath ?? "",
+            source,
+            sourceWithoutExtension,
+            basenameWithoutExtension,
+            basenameWithoutSpecSuffix,
+        ]) {
+            const normalized = normalizeConfigPath(alias)
+            if (normalized !== "") aliases.add(normalized)
+        }
+    }
+    return aliases
+}
+
+function collectNavigationReferences(
+    value: unknown,
+    openapiAliases: ReadonlySet<string>,
+): { references: string[]; generated: boolean } {
+    const references: string[] = []
+    let generated = false
+    const addReference = (raw: string, openapiContext: boolean) => {
+        if (/^(?:[a-z][a-z\d+.-]*:|#)/iu.test(raw)) return
+        const normalized = normalizePageReference(raw)
+        if (normalized === "") return
+        if (OPENAPI_OPERATION_REFERENCE.test(raw)) {
+            if (openapiContext) generated = true
+            else references.push(normalized)
+            return
+        }
+        if (openapiAliases.has(normalizeConfigPath(normalized))) {
+            generated = true
+            return
+        }
+        references.push(normalized)
+    }
+    const visit = (
+        node: unknown,
+        key: string | null,
+        openapiContext: boolean,
+    ) => {
+        if (typeof node === "string") {
+            if (key === "pages" || key === "page")
+                addReference(node, openapiContext)
             return
         }
         if (Array.isArray(node)) {
-            for (const item of node) visit(item, key)
+            for (const item of node) visit(item, key, openapiContext)
             return
         }
         if (!isRecord(node)) return
-        for (const [childKey, child] of Object.entries(node))
-            visit(child, childKey)
+
+        const contextValue = node.openapi
+        const contextIsValid =
+            typeof contextValue === "string" &&
+            openapiAliases.has(
+                normalizeConfigPath(normalizePageReference(contextValue)),
+            )
+        const childContext = openapiContext || contextIsValid
+        const pages = node.pages
+        const groups = node.groups
+        const hasPageChildren =
+            (Array.isArray(pages) && pages.length > 0) ||
+            (Array.isArray(groups) && groups.length > 0)
+        if (contextIsValid && !hasPageChildren) generated = true
+        if (typeof node.root === "string") addReference(node.root, childContext)
+        if (typeof node.href === "string") addReference(node.href, childContext)
+
+        for (const [childKey, child] of Object.entries(node)) {
+            if (childKey === "root" || childKey === "href") continue
+            visit(child, childKey, childContext)
+        }
     }
-    visit(value, null)
-    return [...new Set(references.filter((reference) => reference !== ""))]
+    visit(value, null, false)
+    return {
+        references: [
+            ...new Set(references.filter((reference) => reference !== "")),
+        ],
+        generated,
+    }
 }
 
 function displayPath(root: string, path: string): string {
@@ -880,6 +1066,8 @@ async function auditConfig(input: {
     root: string
     explicitPath?: string
     navigationPages: readonly (readonly string[])[]
+    openapiPaths: readonly string[]
+    ignores: (path: string) => boolean
 }): Promise<AuditConfigReport> {
     const docsPath = join(input.root, "docs.json")
     const mintPath = join(input.root, "mint.json")
@@ -890,9 +1078,9 @@ async function auditConfig(input: {
             throw new Error(
                 `configuration file not found: ${input.explicitPath}`,
             )
-    } else if (await pathExists(docsPath)) {
+    } else if ((await pathExists(docsPath)) && !input.ignores("docs.json")) {
         path = docsPath
-    } else if (await pathExists(mintPath)) {
+    } else if ((await pathExists(mintPath)) && !input.ignores("mint.json")) {
         path = mintPath
     }
 
@@ -1000,7 +1188,12 @@ async function auditConfig(input: {
             "Top-level site description is shorter than 30 characters.",
         )
 
-    const references = collectNavigationReferences(parsed.navigation)
+    const openapiAliases = collectOpenapiAliases(parsed, input.openapiPaths)
+    const navigationRefs = collectNavigationReferences(
+        parsed.navigation,
+        openapiAliases,
+    )
+    const references = navigationRefs.references
     if (parsed.navigation === undefined || parsed.navigation === null) {
         add(
             "missing-navigation",
@@ -1008,7 +1201,7 @@ async function auditConfig(input: {
             6,
             "No explicit navigation object was found.",
         )
-    } else if (references.length === 0) {
+    } else if (references.length === 0 && !navigationRefs.generated) {
         add(
             "navigation-empty",
             "warning",
@@ -1016,7 +1209,7 @@ async function auditConfig(input: {
             "The navigation configuration contains no local page references.",
         )
     } else {
-        const allKeys = new Set(input.navigationPages.flatMap((keys) => keys))
+        const allKeys = new Set(input.navigationPages.flat())
         const missing = references.filter(
             (reference) => !allKeys.has(reference),
         )
@@ -1168,13 +1361,41 @@ export async function auditDocsTree(
         root,
         explicitPath: options.configPath,
         navigationPages,
+        openapiPaths: scan.openapiPaths,
+        ignores: scan.ignores,
     })
     const treeFindings: AuditFinding[] = []
     for (const path of scan.metaPaths) {
         let invalidMessage: string | null = null
         try {
-            if (!isRecord(JSON.parse(await readFile(join(root, path), "utf8"))))
+            const parsed = JSON.parse(await readFile(join(root, path), "utf8"))
+            if (!isRecord(parsed)) {
                 invalidMessage = "meta.json is not a top-level object"
+            } else if (
+                parsed.pages !== undefined &&
+                (!Array.isArray(parsed.pages) ||
+                    parsed.pages.some((page) => typeof page !== "string"))
+            ) {
+                invalidMessage = "meta.json pages must be an array of strings"
+            } else if (
+                (parsed.title !== undefined &&
+                    typeof parsed.title !== "string") ||
+                (parsed.description !== undefined &&
+                    typeof parsed.description !== "string") ||
+                (parsed.icon !== undefined &&
+                    typeof parsed.icon !== "string") ||
+                (parsed.pagesIndex !== undefined &&
+                    typeof parsed.pagesIndex !== "string") ||
+                (parsed.root !== undefined &&
+                    typeof parsed.root !== "boolean") ||
+                (parsed.defaultOpen !== undefined &&
+                    typeof parsed.defaultOpen !== "boolean") ||
+                (parsed.collapsible !== undefined &&
+                    typeof parsed.collapsible !== "boolean")
+            ) {
+                invalidMessage =
+                    "meta.json contains a field with an invalid type"
+            }
         } catch (error) {
             invalidMessage = `meta.json is not valid JSON: ${compactError(error)}`
         }

@@ -1,12 +1,34 @@
 import { spawn } from "node:child_process"
-import { mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { auditDocsTree } from "../src/audit/index.ts"
 
 const root = resolve(import.meta.dirname, "..")
 const fixture = (name: string) => resolve(root, "tests/audit-fixtures", name)
+
+async function writeDocsFile(
+    dir: string,
+    path: string,
+    contents: string,
+): Promise<void> {
+    const fullPath = join(dir, path)
+    await mkdir(dirname(fullPath), { recursive: true })
+    await writeFile(fullPath, contents, "utf8")
+}
+
+async function writeMinimalDocsTree(
+    dir: string,
+    config: Record<string, unknown>,
+): Promise<void> {
+    await writeDocsFile(dir, "docs.json", JSON.stringify(config))
+    await writeDocsFile(
+        dir,
+        "index.mdx",
+        "---\ntitle: Local\ndescription: Local audit fixture documentation.\n---\n\n# Local\n",
+    )
+}
 
 function rules(report: Awaited<ReturnType<typeof auditDocsTree>>): string[] {
     return report.findings.map((item) => item.rule)
@@ -146,6 +168,98 @@ describe("margin audit engine", () => {
         })
         expect(rules(report)).toContain("legacy-mint-config")
     })
+    it("audits local href entries in navigation page lists", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-href-"))
+        await writeMinimalDocsTree(dir, {
+            name: "Href Docs",
+            description: "Local href navigation fixture documentation.",
+            navigation: [
+                {
+                    group: "Start",
+                    pages: ["index", { href: "missing-guide" }],
+                },
+            ],
+        })
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).toContain("navigation-page-missing")
+        expect(
+            report.findings.find(
+                (item) => item.rule === "navigation-page-missing",
+            )?.message,
+        ).toContain("missing-guide")
+    })
+
+    it("does not auto-load a configuration excluded by root ignore files", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-ignore-config-"))
+        await writeDocsFile(dir, ".mintignore", "docs.json\n")
+        await writeDocsFile(dir, "docs.json", "{not json")
+        await writeDocsFile(
+            dir,
+            "index.mdx",
+            "---\ntitle: Local\ndescription: Local ignored configuration fixture.\n---\n\n# Local\n",
+        )
+
+        const report = await auditDocsTree(dir)
+
+        expect(report.config.status).toBe("absent")
+        expect(rules(report)).not.toContain("config-invalid-json")
+    })
+
+    it("rejects folder metadata fields with invalid types", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-meta-"))
+        await writeDocsFile(
+            dir,
+            "meta.json",
+            JSON.stringify({ pages: "index" }),
+        )
+        await writeDocsFile(
+            dir,
+            "index.mdx",
+            "---\ntitle: Local\ndescription: Local metadata fixture documentation.\n---\n\n# Local\n",
+        )
+
+        const report = await auditDocsTree(dir)
+        const invalid = report.findings.find(
+            (item) => item.rule === "meta-json-invalid",
+        )
+
+        expect(invalid?.message).toContain("pages must be an array of strings")
+    })
+
+    it("normalizes trailing slashes in navigation page references", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-slash-"))
+        await writeMinimalDocsTree(dir, {
+            name: "Slash Docs",
+            description: "Trailing slash navigation fixture documentation.",
+            navigation: [{ group: "Start", pages: ["/guides/"] }],
+        })
+        await writeDocsFile(
+            dir,
+            "guides/index.mdx",
+            "---\ntitle: Guide\ndescription: Local trailing slash fixture page.\n---\n\n# Guide\n",
+        )
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
+
+    it("accepts empty frontmatter fences", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-empty-frontmatter-"),
+        )
+        await writeDocsFile(
+            dir,
+            "index.mdx",
+            "---\n---\n\n# Empty frontmatter\n\nA concise page.\n",
+        )
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("frontmatter-invalid")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{
@@ -156,7 +270,7 @@ function runCli(args: readonly string[]): Promise<{
     return new Promise((resolvePromise, reject) => {
         const child = spawn(
             process.execPath,
-            [resolve(root, "bin/margin.ts"), ...args],
+            [resolve(root, "bin/margin.js"), ...args],
             { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
         )
         const stdout: Buffer[] = []
@@ -241,6 +355,39 @@ describe("margin audit CLI", () => {
         expect(JSON.parse(strict.stdout).gate.reasons.join(" ")).toContain(
             "--strict",
         )
+    })
+
+    it("passes strict mode with generated OpenAPI operation navigation", async () => {
+        const result = await runCli([
+            "audit",
+            fixture("good"),
+            "--strict",
+            "--format",
+            "json",
+        ])
+
+        expect(result.code).toBe(0)
+        expect(JSON.parse(result.stdout).gate.passed).toBe(true)
+    })
+
+    it("escapes terminal control characters in human output", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-control-"))
+        await writeMinimalDocsTree(dir, {
+            name: "Control Docs",
+            description: "Terminal control fixture documentation.",
+            navigation: [
+                {
+                    group: "Start",
+                    pages: ["index", "missing\u001b[2Kpage"],
+                },
+            ],
+        })
+
+        const result = await runCli(["audit", dir])
+
+        expect(result.code).toBe(1)
+        expect(result.stdout).not.toContain("\u001b")
+        expect(result.stdout).toContain("\\u001b")
     })
 
     it("writes machine-readable output to --output", async () => {

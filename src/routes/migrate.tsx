@@ -217,16 +217,17 @@ function MigratePage() {
     }, [base, origin, preview])
 
     async function copySnippet(key: string, text: string) {
-        await navigator.clipboard.writeText(text).catch(() => undefined)
+        const copiedToClipboard = await navigator.clipboard
+            .writeText(text)
+            .then(() => true)
+            .catch(() => false)
+        if (!copiedToClipboard) return
         setCopied(key)
         window.setTimeout(() => setCopied(null), 1600)
     }
 
     return (
-        <main
-            id="nd-page"
-            className="min-h-screen bg-fd-background text-fd-foreground"
-        >
+        <main className="min-h-screen bg-fd-background text-fd-foreground">
             <header className="border-fd-border border-b">
                 <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
                     <a
@@ -300,7 +301,7 @@ function MigratePage() {
                                         previewState.connectUrl,
                                         base,
                                     )}
-                                    className="mt-2 inline-block font-medium underline underline-offset-2"
+                                    className="mt-2 block font-medium underline underline-offset-2"
                                 >
                                     Connect GitHub
                                 </a>

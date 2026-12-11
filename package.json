@@ -5,9 +5,18 @@
     "license": "Apache-2.0",
     "type": "module",
     "sideEffects": false,
+    "files": [
+        "bin",
+        "dist",
+        "src",
+        "scripts/icon-chrome.json",
+        "vite-plugins.ts"
+    ],
     "exports": {
-        "./audit": "./src/audit/index.ts",
-        "./audit/*": "./src/audit/*.ts",
+        "./audit": {
+            "types": "./dist/audit/node-entry.d.ts",
+            "default": "./dist/audit/index.js"
+        },
         "./ingest": "./src/ingest/index.ts",
         "./ingest/*": "./src/ingest/*.ts",
         "./db": "./src/db/index.ts",
@@ -18,7 +27,7 @@
         "./package.json": "./package.json"
     },
     "bin": {
-        "margin": "./bin/margin.ts"
+        "margin": "./bin/margin.js"
     },
     "engines": {
         "node": ">=24"
@@ -34,7 +43,7 @@
         "test:e2e": "bun scripts/e2e.ts",
         "ingest": "bun --env-file=.env scripts/ingest.ts",
         "ingest:watch": "bun --env-file=.env scripts/ingest.ts --watch",
-        "audit": "bun bin/margin.ts audit",
+        "audit": "node bin/margin.js audit",
         "icons:build": "bun scripts/build-icon-map.ts",
         "fonts:subset": "bun scripts/subset-fonts.ts",
         "db:generate": "drizzle-kit generate",
@@ -42,7 +51,9 @@
         "lint": "biome ci .",
         "check-deps": "bun scripts/check-deps.ts",
         "check-licenses": "bun scripts/check-licenses.ts",
-        "doctor": "bun scripts/doctor.ts"
+        "doctor": "bun scripts/doctor.ts",
+        "audit:build": "rm -rf dist/audit && mkdir -p dist/audit && bun build src/audit/node-entry.ts --outfile dist/audit/index.js --target node --packages external >/dev/null && tsc --ignoreConfig src/audit/index.ts src/audit/cli.ts src/audit/types.ts src/audit/node-entry.ts --declaration --emitDeclarationOnly --outDir dist/audit --allowImportingTsExtensions --moduleResolution Bundler --module ESNext --target ES2022 --strict --skipLibCheck --esModuleInterop --types bun",
+        "prepack": "bun run audit:build"
     },
     "dependencies": {
         "@ai-sdk/gateway": "^4.0.136",

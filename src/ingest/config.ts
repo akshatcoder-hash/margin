@@ -24,7 +24,7 @@ import {
     type StoredSeo,
     storedIntegrationsSchema,
     storedSeoSchema,
-} from "../types/docs"
+} from "../types/docs.ts"
 import type { DocsSnapshotFile } from "./compile"
 import type { DocsViolation } from "./validate"
 
@@ -32,7 +32,7 @@ export type {
     NormalizedRedirect,
     StoredIntegrations,
     StoredSeo,
-} from "../types/docs"
+} from "../types/docs.ts"
 
 const configObjectSchema = z.record(z.string(), z.unknown())
 const chromeLinkSchema = z

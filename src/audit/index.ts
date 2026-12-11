@@ -2,6 +2,10 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { basename, join, relative, resolve, sep } from "node:path"
 import ignore from "ignore"
 import { parse as parseYaml } from "yaml"
+import { parseDocsConfig } from "../ingest/config.ts"
+import { resolveNavigationModel } from "../ingest/nav.ts"
+import { discoverOpenapiSpecs } from "../ingest/openapi.ts"
+import { discoverVersions } from "../ingest/versions.ts"
 import { CONFIG_EXTENSION_KEY } from "../types/constants.ts"
 import {
     AUDIT_SCHEMA_VERSION,
@@ -514,8 +518,6 @@ const FILLER_PATTERNS = [
 const VAGUE_LINK = /\[(?:click here|here|this|link|read more)\]\([^)]+\)/giu
 const OPENAPI_OPERATION_REFERENCE =
     /^(?:get|post|put|patch|delete|head|options)\s+\//iu
-const OPENAPI_SPEC_PATH =
-    /(^|\/)(?:[\w.-]+\.)?(?:openapi|swagger)\.(?:json|ya?ml)$/iu
 const OPENAPI_SPEC_EXTENSION = /\.(?:json|ya?ml)$/iu
 
 function measureBody(body: string): InternalMetrics {
@@ -881,31 +883,6 @@ function normalizeConfigPath(value: string): string {
     return value.replaceAll("\\", "/").replace(/^\/+/, "").replace(/\/+$/, "")
 }
 
-function openapiIdFromPath(
-    path: string,
-    taken: ReadonlySet<string> = new Set(),
-): string {
-    const slugify = (value: string) =>
-        value
-            .toLowerCase()
-            .replace(/[^a-z0-9-]+/g, "-")
-            .replace(/^-+|-+$/g, "")
-    const withoutSpecExtension = (value: string) =>
-        value.replace(OPENAPI_SPEC_EXTENSION, "")
-    const filename = path.split("/").at(-1) ?? path
-    const stem = slugify(
-        withoutSpecExtension(filename).replace(/\.(openapi|swagger)$/i, ""),
-    )
-    const base =
-        stem === "" || stem === "openapi" || stem === "swagger" ? "api" : stem
-    if (!taken.has(base)) return base
-    const pathSlug = slugify(withoutSpecExtension(path)) || "api"
-    let id = pathSlug
-    for (let suffix = 2; taken.has(id); suffix += 1)
-        id = `${pathSlug}-${suffix}`
-    return id
-}
-
 interface OpenapiNavigationModel {
     /** Values ingest accepts in a navigation node's `openapi` context. */
     contextAliases: Set<string>
@@ -925,160 +902,84 @@ function openapiObjectRef(
     }
 }
 
-function collectOpenapiNavigationModel(
-    config: Record<string, unknown>,
-    openapiPaths: readonly string[],
-): OpenapiNavigationModel {
-    const existing = new Set(openapiPaths.map(normalizeConfigPath))
-    const specs: { id: string; sourcePath: string; basePath: string | null }[] =
-        []
-    const seenSources = new Set<string>()
-    const seenIds = new Set<string>()
-    const addSpec = (input: {
-        id?: string
-        sourcePath: string
-        basePath: string | null
-    }) => {
-        const sourcePath = normalizeConfigPath(input.sourcePath)
-        if (!existing.has(sourcePath) || seenSources.has(sourcePath)) return
-        let id: string
-        if (input.id !== undefined) {
-            if (seenIds.has(input.id)) return
-            id = input.id
-        } else {
-            id = openapiIdFromPath(sourcePath, seenIds)
-        }
-        seenIds.add(id)
-        seenSources.add(sourcePath)
-        specs.push({
-            id,
-            sourcePath,
-            basePath:
-                input.basePath === null
-                    ? null
-                    : normalizeConfigPath(input.basePath),
-        })
+async function collectOpenapiNavigationModel(input: {
+    root: string
+    configPath: string
+    configContent: string
+    markdownPaths: readonly string[]
+    metaPaths: readonly string[]
+    openapiPaths: readonly string[]
+}): Promise<{ model: OpenapiNavigationModel }> {
+    const configPath = normalizeConfigPath(input.configPath)
+    const standardConfig =
+        configPath === "docs.json" || configPath === "mint.json"
+    const parsePath = standardConfig ? configPath : "docs.json"
+    const files: Array<{ path: string; kind: "text"; content: string }> = [
+        { path: parsePath, kind: "text", content: input.configContent },
+    ]
+    for (const path of [...new Set(input.openapiPaths)].sort()) {
+        if (path === configPath || (!standardConfig && path === "docs.json"))
+            continue
+        const content = /\.json$/i.test(path)
+            ? await readFile(join(input.root, path), "utf8").catch(() => "")
+            : ""
+        files.push({ path, kind: "text", content })
     }
 
-    if (Array.isArray(config.openapi)) {
-        for (const entry of config.openapi) {
-            if (typeof entry === "string") {
-                addSpec({
-                    sourcePath: entry,
-                    basePath: "api-reference",
-                })
-                continue
-            }
-            if (!isRecord(entry)) continue
-            if (typeof entry.spec !== "string") continue
-            addSpec({
-                ...(typeof entry.id === "string" ? { id: entry.id } : {}),
-                sourcePath: entry.spec,
-                basePath:
-                    typeof entry.path === "string"
-                        ? entry.path
-                        : "api-reference",
-            })
-        }
-    }
-
-    const addApiEntry = (entry: unknown) => {
-        if (typeof entry === "string") {
-            addSpec({ sourcePath: entry, basePath: "api-reference" })
-            return
-        }
-        const objectRef = openapiObjectRef(entry)
-        if (objectRef) {
-            addSpec({
-                sourcePath: objectRef.source,
-                basePath: objectRef.directory ?? "api-reference",
-            })
-            return
-        }
-        if (!isRecord(entry) || typeof entry.spec !== "string") return
-        addSpec({
-            ...(typeof entry.id === "string" ? { id: entry.id } : {}),
-            sourcePath: entry.spec,
-            basePath:
-                typeof entry.path === "string" ? entry.path : "api-reference",
-        })
-    }
-    const navigationStringRefs: string[] = []
-    const collectNavigationSpecRefs = (value: unknown) => {
-        if (Array.isArray(value)) {
-            for (const entry of value) collectNavigationSpecRefs(entry)
-            return
-        }
-        if (!isRecord(value)) return
-        for (const [key, entry] of Object.entries(value)) {
-            if (key === "openapi") {
-                const objectRef = openapiObjectRef(entry)
-                if (objectRef) {
-                    addSpec({
-                        sourcePath: objectRef.source,
-                        basePath: objectRef.directory ?? "api-reference",
-                    })
-                } else if (
-                    typeof entry === "string" &&
-                    OPENAPI_SPEC_EXTENSION.test(entry)
-                )
-                    navigationStringRefs.push(entry)
-                continue
-            }
-            collectNavigationSpecRefs(entry)
-        }
-    }
-    collectNavigationSpecRefs(config.navigation)
-
-    if (isRecord(config.api)) {
-        const apiOpenapi = config.api.openapi
-        if (Array.isArray(apiOpenapi)) {
-            for (const entry of apiOpenapi) addApiEntry(entry)
-        } else if (apiOpenapi !== undefined) addApiEntry(apiOpenapi)
-    }
-    for (const sourcePath of navigationStringRefs)
-        addSpec({ sourcePath, basePath: null })
-
-    const conventionalSpecs = openapiPaths.filter((candidate) =>
-        OPENAPI_SPEC_PATH.test(candidate),
+    const { config } = parseDocsConfig(files)
+    const resolvedConfig = config?.navigation
+        ? {
+              ...config,
+              __resolvedNav: resolveNavigationModel(config.navigation),
+          }
+        : config
+    const contents = new Map(files.map((file) => [file.path, file.content]))
+    const metas = input.metaPaths.map((path) => {
+        let data: Record<string, unknown> = {}
+        try {
+            const parsed: unknown = JSON.parse(contents.get(path) ?? "")
+            if (isRecord(parsed)) data = parsed
+        } catch {}
+        return { path, data }
+    })
+    const versionsManifest = discoverVersions({
+        pages: input.markdownPaths.map((path) => ({ path })),
+        metas,
+        config: resolvedConfig,
+        diagnostics: [],
+    }).manifest
+    const specs = discoverOpenapiSpecs(
+        files,
+        resolvedConfig,
+        versionsManifest,
+        new Set(),
+        [],
+        [],
     )
-    for (const path of conventionalSpecs)
-        addSpec({ sourcePath: path, basePath: null })
-
-    const pending = specs.filter((spec) => spec.basePath === null)
-    for (const spec of pending)
-        spec.basePath =
-            pending.length === 1 ? "api-reference" : `api-reference/${spec.id}`
 
     const contextAliases = new Set<string>()
     const folderPaths = new Set<string>()
     for (const spec of specs) {
-        const source = normalizeConfigPath(spec.sourcePath)
-        const sourceWithoutExtension = source.replace(
-            OPENAPI_SPEC_EXTENSION,
-            "",
-        )
-        const basenameWithoutExtension =
-            sourceWithoutExtension.split("/").at(-1) ?? sourceWithoutExtension
-        const basenameWithoutSpecSuffix = basenameWithoutExtension.replace(
+        const source = normalizePageReference(spec.sourcePath)
+        const sourceWithoutSpecSuffix = source.replace(
             /\.(openapi|swagger)$/i,
             "",
         )
+        const sourceBasename = sourceWithoutSpecSuffix.split("/").at(-1)
         for (const alias of [
             spec.id,
-            spec.basePath ?? "",
+            spec.basePath,
             source,
-            sourceWithoutExtension,
-            basenameWithoutExtension,
-            basenameWithoutSpecSuffix,
+            sourceWithoutSpecSuffix,
+            sourceBasename ?? "",
         ]) {
             const normalized = normalizeConfigPath(alias)
             if (normalized !== "") contextAliases.add(normalized)
         }
-        if (spec.basePath !== null && spec.basePath !== "")
+        if (spec.basePath !== "")
             folderPaths.add(normalizeConfigPath(spec.basePath))
     }
-    return { contextAliases, folderPaths }
+    return { model: { contextAliases, folderPaths } }
 }
 
 function collectNavigationReferences(
@@ -1170,6 +1071,8 @@ async function auditConfig(input: {
     root: string
     explicitPath?: string
     navigationPages: readonly (readonly string[])[]
+    markdownPaths: readonly string[]
+    metaPaths: readonly string[]
     openapiPaths: readonly string[]
     ignores: (path: string) => boolean
 }): Promise<AuditConfigReport> {
@@ -1246,8 +1149,10 @@ async function auditConfig(input: {
         )
 
     let parsed: unknown
+    let configContent = ""
     try {
-        parsed = JSON.parse(await readFile(path, "utf8"))
+        configContent = await readFile(path, "utf8")
+        parsed = JSON.parse(configContent)
     } catch (error) {
         add(
             "config-invalid-json",
@@ -1292,13 +1197,17 @@ async function auditConfig(input: {
             "Top-level site description is shorter than 30 characters.",
         )
 
-    const openapiModel = collectOpenapiNavigationModel(
-        parsed,
-        input.openapiPaths,
-    )
+    const openapiNavigation = await collectOpenapiNavigationModel({
+        root: input.root,
+        configPath: relative(input.root, path).split(sep).join("/"),
+        configContent,
+        markdownPaths: input.markdownPaths,
+        metaPaths: input.metaPaths,
+        openapiPaths: input.openapiPaths,
+    })
     const navigationRefs = collectNavigationReferences(
         parsed.navigation,
-        openapiModel,
+        openapiNavigation.model,
     )
     const references = navigationRefs.references
     if (parsed.navigation === undefined || parsed.navigation === null) {
@@ -1468,6 +1377,8 @@ export async function auditDocsTree(
         root,
         explicitPath: options.configPath,
         navigationPages,
+        markdownPaths: scan.markdownPaths,
+        metaPaths: scan.metaPaths,
         openapiPaths: scan.openapiPaths,
         ignores: scan.ignores,
     })

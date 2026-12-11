@@ -12,12 +12,12 @@ import type {
     TabNode,
     VersionNode,
     VersionsManifest,
-} from "../types/docs"
+} from "../types/docs.ts"
 import {
     CONFIG_EXTENSION_KEY,
     CONFIG_EXTENSION_VERSION_DEFAULT_KEY,
     CONFIG_EXTENSION_VERSION_KEY,
-} from "../types/docs"
+} from "../types/docs.ts"
 import type { CompiledDocsMeta, CompiledDocsPage } from "./compile"
 
 /**
@@ -42,7 +42,7 @@ export function pathToSlugs(
     return slugs
 }
 
-export type { VersionsManifest } from "../types/docs"
+export type { VersionsManifest } from "../types/docs.ts"
 
 export type VersionedCompiledDocsPage = CompiledDocsPage & {
     versionLabel: string | null

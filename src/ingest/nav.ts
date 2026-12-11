@@ -15,11 +15,11 @@ import {
     resolvedNavigationSchema,
     type TabNode,
     type VersionNode,
-} from "../types/docs"
+} from "../types/docs.ts"
 import type { CompiledDocsMeta, CompiledDocsPage } from "./compile"
 import type { CompiledOpenapiDocument } from "./openapi"
 
-export { resolvedNavigationSchema } from "../types/docs"
+export { resolvedNavigationSchema } from "../types/docs.ts"
 
 const endpointReferencePattern =
     /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S+)$/i

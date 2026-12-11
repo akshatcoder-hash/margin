@@ -72,7 +72,7 @@ The audit checks three categories:
 - **Agent readability:** missing or duplicated level-one headings, skipped heading levels, deep nesting, long unstructured sections, unlabeled code fences, missing image alt text, and vague link text.
 - **Metadata:** invalid or missing page frontmatter, weak descriptions, invalid `meta.json`, missing or weak site metadata, navigation references to missing pages, and missing Mintlify metadata that is useful to agents.
 
-OpenAPI operation references such as `GET /users` are treated as generated pages when they sit under a resolvable local OpenAPI specification reference. Operation strings outside that context are audited like other missing local references. References beneath an inferred generated base path are also treated as generated endpoint pages. The audit infers conventional generated base paths but does not execute the specification or validate that a specific generated endpoint slug exists.
+OpenAPI operation references such as `GET /users` are treated as generated pages when they sit under a resolvable local OpenAPI specification reference. Operation strings outside that context are audited like other missing local references. References beneath an inferred generated base path are also treated as generated endpoint pages. The audit reuses Margin's local configuration and OpenAPI discovery rules but does not execute the specification or validate that a specific generated endpoint slug exists.
 
 Info findings explain opportunities with small deductions. Warnings identify material quality problems. Errors identify broken metadata or configuration mappings. A zero-deduction informational finding can document context without changing the score.
 

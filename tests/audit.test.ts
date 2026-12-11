@@ -428,6 +428,59 @@ describe("margin audit engine", () => {
 
         expect(rules(report)).not.toContain("navigation-page-missing")
     })
+
+    it("keeps only the first duplicate convention-discovered OpenAPI spec", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-conventions-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Convention Docs",
+            description: "OpenAPI convention collision fixture documentation.",
+            navigation: [
+                {
+                    group: "Start",
+                    pages: ["index", { href: "api-reference/list-users" }],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "v1/openapi.yaml", "openapi: 3.0.3\n")
+        await writeDocsFile(dir, "v2/openapi.yaml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
+
+    it("does not collide shorthand openapi IDs with an explicit api ID", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-shorthand-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Shorthand Docs",
+            description:
+                "OpenAPI shorthand registration fixture documentation.",
+            openapi: [
+                "openapi.yaml",
+                {
+                    id: "api",
+                    spec: "specs/public.yml",
+                    path: "reference/public",
+                },
+            ],
+            navigation: [
+                {
+                    group: "Start",
+                    pages: ["index", { href: "reference/public/list-users" }],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "openapi.yaml", "openapi: 3.0.3\n")
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{

@@ -229,6 +229,7 @@ function MigratePage() {
     return (
         <main
             id="nd-page"
+            tabIndex={-1}
             className="min-h-screen bg-fd-background text-fd-foreground"
             style={{ maxWidth: "none" }}
         >

@@ -260,6 +260,111 @@ describe("margin audit engine", () => {
 
         expect(rules(report)).not.toContain("frontmatter-invalid")
     })
+
+    it("resolves object-form OpenAPI contexts and generated endpoint paths", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-object-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Docs",
+            description: "Object OpenAPI navigation fixture documentation.",
+            navigation: [
+                {
+                    group: "API",
+                    openapi: {
+                        source: "specs/public.yml",
+                        directory: "reference/public",
+                    },
+                    pages: [
+                        "index",
+                        "GET /users",
+                        { href: "reference/public/list-users" },
+                    ],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
+
+    it("registers api.openapi sources for navigation contexts", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-api-openapi-"))
+        await writeMinimalDocsTree(dir, {
+            name: "API Docs",
+            description: "API OpenAPI registration fixture documentation.",
+            api: { openapi: "specs/internal.yml" },
+            navigation: [
+                {
+                    group: "API",
+                    openapi: "specs/internal.yml",
+                    pages: ["index", "GET /internal"],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "specs/internal.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
+
+    it("does not treat OpenAPI ids or filenames as generated folders", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "margin-audit-openapi-alias-"))
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Alias Docs",
+            description: "OpenAPI alias navigation fixture documentation.",
+            openapi: [
+                {
+                    id: "public",
+                    spec: "specs/public.yml",
+                    path: "reference/public",
+                },
+            ],
+            navigation: [{ group: "Start", pages: ["index", "public"] }],
+        })
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+        const missing = report.findings.find(
+            (item) => item.rule === "navigation-page-missing",
+        )
+
+        expect(missing?.message).toContain("public")
+    })
+
+    it("does not inherit a parent OpenAPI context over a broken child override", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-override-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Override Docs",
+            description: "OpenAPI override navigation fixture documentation.",
+            navigation: [
+                {
+                    tab: "API",
+                    openapi: "specs/public.yml",
+                    groups: [
+                        {
+                            group: "Broken",
+                            openapi: "missing.yml",
+                            pages: ["GET /users"],
+                        },
+                    ],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+        const missing = report.findings.find(
+            (item) => item.rule === "navigation-page-missing",
+        )
+
+        expect(missing?.message).toContain("GET /users")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{

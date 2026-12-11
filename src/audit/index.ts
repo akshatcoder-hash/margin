@@ -894,10 +894,29 @@ function openapiIdFromPath(path: string): string {
         : stem
 }
 
-function collectOpenapiAliases(
+interface OpenapiNavigationModel {
+    /** Values ingest accepts in a navigation node's `openapi` context. */
+    contextAliases: Set<string>
+    /** Generated document folders valid as navigation folder references. */
+    folderPaths: Set<string>
+}
+
+function openapiObjectRef(
+    value: unknown,
+): { source: string; directory?: string } | null {
+    if (!isRecord(value) || typeof value.source !== "string") return null
+    return {
+        source: value.source,
+        ...(typeof value.directory === "string"
+            ? { directory: value.directory }
+            : {}),
+    }
+}
+
+function collectOpenapiNavigationModel(
     config: Record<string, unknown>,
     openapiPaths: readonly string[],
-): Set<string> {
+): OpenapiNavigationModel {
     const existing = new Set(openapiPaths.map(normalizeConfigPath))
     const specs: { id: string; sourcePath: string; basePath: string | null }[] =
         []
@@ -947,6 +966,27 @@ function collectOpenapiAliases(
         }
     }
 
+    const addApiEntry = (entry: unknown) => {
+        if (typeof entry === "string") {
+            addSpec({ sourcePath: entry, basePath: "api-reference" })
+            return
+        }
+        const objectRef = openapiObjectRef(entry)
+        if (objectRef) {
+            addSpec({
+                sourcePath: objectRef.source,
+                basePath: objectRef.directory ?? "api-reference",
+            })
+            return
+        }
+        if (!isRecord(entry) || typeof entry.spec !== "string") return
+        addSpec({
+            ...(typeof entry.id === "string" ? { id: entry.id } : {}),
+            sourcePath: entry.spec,
+            basePath:
+                typeof entry.path === "string" ? entry.path : "api-reference",
+        })
+    }
     const collectNavigationSpecRefs = (value: unknown) => {
         if (Array.isArray(value)) {
             for (const entry of value) collectNavigationSpecRefs(entry)
@@ -954,16 +994,31 @@ function collectOpenapiAliases(
         }
         if (!isRecord(value)) return
         for (const [key, entry] of Object.entries(value)) {
-            if (
-                key === "openapi" &&
-                typeof entry === "string" &&
-                OPENAPI_SPEC_EXTENSION.test(entry)
-            )
-                addSpec({ sourcePath: entry, basePath: null })
-            else collectNavigationSpecRefs(entry)
+            if (key === "openapi") {
+                const objectRef = openapiObjectRef(entry)
+                if (objectRef) {
+                    addSpec({
+                        sourcePath: objectRef.source,
+                        basePath: objectRef.directory ?? "api-reference",
+                    })
+                } else if (
+                    typeof entry === "string" &&
+                    OPENAPI_SPEC_EXTENSION.test(entry)
+                )
+                    addSpec({ sourcePath: entry, basePath: null })
+                continue
+            }
+            collectNavigationSpecRefs(entry)
         }
     }
     collectNavigationSpecRefs(config.navigation)
+
+    if (isRecord(config.api)) {
+        const apiOpenapi = config.api.openapi
+        if (Array.isArray(apiOpenapi)) {
+            for (const entry of apiOpenapi) addApiEntry(entry)
+        } else if (apiOpenapi !== undefined) addApiEntry(apiOpenapi)
+    }
 
     const conventionalSpecs = openapiPaths.filter((candidate) =>
         OPENAPI_SPEC_PATH.test(candidate),
@@ -976,7 +1031,8 @@ function collectOpenapiAliases(
         spec.basePath =
             pending.length === 1 ? "api-reference" : `api-reference/${spec.id}`
 
-    const aliases = new Set<string>()
+    const contextAliases = new Set<string>()
+    const folderPaths = new Set<string>()
     for (const spec of specs) {
         const source = normalizeConfigPath(spec.sourcePath)
         const sourceWithoutExtension = source.replace(
@@ -998,18 +1054,28 @@ function collectOpenapiAliases(
             basenameWithoutSpecSuffix,
         ]) {
             const normalized = normalizeConfigPath(alias)
-            if (normalized !== "") aliases.add(normalized)
+            if (normalized !== "") contextAliases.add(normalized)
         }
+        if (spec.basePath !== null && spec.basePath !== "")
+            folderPaths.add(normalizeConfigPath(spec.basePath))
     }
-    return aliases
+    return { contextAliases, folderPaths }
 }
 
 function collectNavigationReferences(
     value: unknown,
-    openapiAliases: ReadonlySet<string>,
+    openapiModel: OpenapiNavigationModel,
 ): { references: string[]; generated: boolean } {
     const references: string[] = []
     let generated = false
+    const generatedPath = (reference: string) => {
+        const normalized = normalizeConfigPath(reference)
+        return [...openapiModel.folderPaths].some(
+            (basePath) =>
+                normalized === basePath ||
+                normalized.startsWith(`${basePath}/`),
+        )
+    }
     const addReference = (raw: string, openapiContext: boolean) => {
         if (/^(?:[a-z][a-z\d+.-]*:|#)/iu.test(raw)) return
         const normalized = normalizePageReference(raw)
@@ -1019,7 +1085,7 @@ function collectNavigationReferences(
             else references.push(normalized)
             return
         }
-        if (openapiAliases.has(normalizeConfigPath(normalized))) {
+        if (generatedPath(normalized)) {
             generated = true
             return
         }
@@ -1041,13 +1107,17 @@ function collectNavigationReferences(
         }
         if (!isRecord(node)) return
 
-        const contextValue = node.openapi
+        const objectRef = openapiObjectRef(node.openapi)
+        const ownContext =
+            objectRef?.source ??
+            (typeof node.openapi === "string" ? node.openapi : null)
         const contextIsValid =
-            typeof contextValue === "string" &&
-            openapiAliases.has(
-                normalizeConfigPath(normalizePageReference(contextValue)),
+            ownContext !== null &&
+            openapiModel.contextAliases.has(
+                normalizeConfigPath(normalizePageReference(ownContext)),
             )
-        const childContext = openapiContext || contextIsValid
+        const childContext =
+            ownContext === null ? openapiContext : contextIsValid
         const pages = node.pages
         const groups = node.groups
         const hasPageChildren =
@@ -1203,10 +1273,13 @@ async function auditConfig(input: {
             "Top-level site description is shorter than 30 characters.",
         )
 
-    const openapiAliases = collectOpenapiAliases(parsed, input.openapiPaths)
+    const openapiModel = collectOpenapiNavigationModel(
+        parsed,
+        input.openapiPaths,
+    )
     const navigationRefs = collectNavigationReferences(
         parsed.navigation,
-        openapiAliases,
+        openapiModel,
     )
     const references = navigationRefs.references
     if (parsed.navigation === undefined || parsed.navigation === null) {

@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { basename, join, relative, resolve, sep } from "node:path"
 import ignore from "ignore"
 import { parse as parseYaml } from "yaml"
+import { CONFIG_EXTENSION_KEY } from "../types/constants.ts"
 import {
     AUDIT_SCHEMA_VERSION,
     type AuditConfigReport,
@@ -255,6 +256,20 @@ interface FrontmatterResult {
     data: Record<string, unknown>
     body: string
     error: string | null
+}
+
+function invalidMetaString(
+    value: unknown,
+    maxLength = Number.POSITIVE_INFINITY,
+): boolean {
+    return (
+        value !== undefined &&
+        (typeof value !== "string" || value.length > maxLength)
+    )
+}
+
+function invalidMetaBoolean(value: unknown): boolean {
+    return value !== undefined && typeof value !== "boolean"
 }
 
 function compactError(error: unknown): string {
@@ -1378,23 +1393,20 @@ export async function auditDocsTree(
             ) {
                 invalidMessage = "meta.json pages must be an array of strings"
             } else if (
-                (parsed.title !== undefined &&
-                    typeof parsed.title !== "string") ||
-                (parsed.description !== undefined &&
-                    typeof parsed.description !== "string") ||
-                (parsed.icon !== undefined &&
-                    typeof parsed.icon !== "string") ||
-                (parsed.pagesIndex !== undefined &&
-                    typeof parsed.pagesIndex !== "string") ||
-                (parsed.root !== undefined &&
-                    typeof parsed.root !== "boolean") ||
-                (parsed.defaultOpen !== undefined &&
-                    typeof parsed.defaultOpen !== "boolean") ||
-                (parsed.collapsible !== undefined &&
-                    typeof parsed.collapsible !== "boolean")
+                invalidMetaString(parsed.title, 255) ||
+                invalidMetaString(parsed.description, 2000) ||
+                invalidMetaString(parsed.icon, 255) ||
+                invalidMetaString(parsed.pagesIndex) ||
+                invalidMetaString(parsed[`${CONFIG_EXTENSION_KEY}-version`]) ||
+                invalidMetaBoolean(parsed.root) ||
+                invalidMetaBoolean(parsed.defaultOpen) ||
+                invalidMetaBoolean(parsed.collapsible) ||
+                invalidMetaBoolean(
+                    parsed[`${CONFIG_EXTENSION_KEY}-version-default`],
+                )
             ) {
                 invalidMessage =
-                    "meta.json contains a field with an invalid type"
+                    "meta.json contains a field with an invalid type or length"
             }
         } catch (error) {
             invalidMessage = `meta.json is not valid JSON: ${compactError(error)}`

@@ -1,10 +1,12 @@
-import { mkdtemp, readFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
+import { parse as parseYaml } from "yaml"
 import {
     AGENT_CONTEXT_PATHS,
     renderAgentContextFiles,
+    renderMaintenancePrompt,
     scanAgentDocs,
     writeAgentContextFiles,
 } from "@/agent-context/generator"
@@ -63,5 +65,46 @@ describe("agent context generator", () => {
                 "utf8",
             ),
         ).resolves.toContain("Fixture overview")
+    })
+
+    it("quotes prompt frontmatter descriptions containing colons", async () => {
+        const scan = await scanAgentDocs(fixtureRoot)
+        const prompt = renderMaintenancePrompt({
+            ...scan,
+            siteName: "Acme: API",
+        })
+        const frontmatter = /^---\n([\s\S]*?)\n---/.exec(prompt)?.[1] ?? ""
+        const parsed: unknown = parseYaml(frontmatter)
+        expect(parsed).toMatchObject({
+            description:
+                "Maintain the Acme: API documentation tree without breaking Margin or Mintlify compatibility.",
+        })
+    })
+
+    it("excludes agent renditions and ranks nested index pages by navigation", async () => {
+        const root = await mkdtemp(join(tmpdir(), "margin-agent-docs-"))
+        await mkdir(join(root, "reference"), { recursive: true })
+        await writeFile(
+            join(root, "docs.json"),
+            JSON.stringify({
+                name: "Nested Docs",
+                navigation: ["reference/index", "other"],
+            }),
+        )
+        await writeFile(join(root, "index.mdx"), "# Home\n")
+        await writeFile(join(root, "index.agent.md"), "# Home agent\n")
+        await writeFile(join(root, "reference", "index.mdx"), "# Reference\n")
+        await writeFile(join(root, "other.mdx"), "# Other\n")
+
+        const scan = await scanAgentDocs(root)
+        expect(scan.pages.map((page) => page.path)).not.toContain(
+            "index.agent.md",
+        )
+        const rules =
+            renderAgentContextFiles(scan)[AGENT_CONTEXT_PATHS.cursorRules]
+        expect(rules.indexOf("`reference/index.mdx`")).toBeGreaterThan(-1)
+        expect(rules.indexOf("`reference/index.mdx`")).toBeLessThan(
+            rules.indexOf("`other.mdx`"),
+        )
     })
 })

@@ -70,6 +70,7 @@ async function listDocumentationPages(root: string): Promise<string[]> {
                 continue
             }
             if (!entry.isFile() || !/\.mdx?$/i.test(entry.name)) continue
+            if (/\.agent\.md$/i.test(entry.name)) continue
             const full = join(current, entry.name)
             pages.push(
                 full
@@ -142,10 +143,17 @@ export async function scanAgentDocs(rootInput: string): Promise<AgentDocsScan> {
     }
 }
 
+function normalizeNavigationSlug(value: string): string {
+    return value
+        .replace(/^\/+/, "")
+        .replace(/\.mdx?$/i, "")
+        .replace(/\/index$/i, "")
+}
+
 function orderedPages(scan: AgentDocsScan): AgentDocsPage[] {
     const rank = new Map<string, number>()
     scan.navigationOrder.forEach((value, index) => {
-        const normalized = value.replace(/^\/+/, "").replace(/\.mdx?$/i, "")
+        const normalized = normalizeNavigationSlug(value)
         if (!rank.has(normalized)) rank.set(normalized, index)
     })
     return [...scan.pages].sort((a, b) => {
@@ -213,7 +221,7 @@ export function renderMaintenancePrompt(scan: AgentDocsScan): string {
     return [
         "---",
         "name: maintain-margin-docs",
-        `description: Maintain the ${scan.siteName} documentation tree without breaking Margin or Mintlify compatibility.`,
+        `description: ${JSON.stringify(`Maintain the ${scan.siteName} documentation tree without breaking Margin or Mintlify compatibility.`)}`,
         "---",
         "",
         `# Maintain ${scan.siteName} documentation`,
@@ -251,7 +259,7 @@ export function renderMigrationReviewPrompt(scan: AgentDocsScan): string {
     return [
         "---",
         "name: review-margin-migration",
-        `description: Review the ${scan.siteName} Mintlify-to-Margin migration output before merge.`,
+        `description: ${JSON.stringify(`Review the ${scan.siteName} Mintlify-to-Margin migration output before merge.`)}`,
         "---",
         "",
         `# Review the ${scan.siteName} Margin migration`,

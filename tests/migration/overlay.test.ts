@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -49,5 +49,37 @@ describe("migration overlay", () => {
             "secrets/.env.local",
         ])
             expect(() => assertSafeOverlayPath(path)).toThrow("not safe")
+    })
+
+    it("refuses destination symlinks instead of writing through them", async () => {
+        const output = await mkdtemp(join(tmpdir(), "margin-output-"))
+        const repo = await mkdtemp(join(tmpdir(), "margin-repo-"))
+        const outside = await mkdtemp(join(tmpdir(), "margin-outside-"))
+        await writeFile(join(output, "docs.json"), "{}\n")
+        await writeFile(join(outside, "docs.json"), "original\n")
+        await symlink(join(outside, "docs.json"), join(repo, "docs.json"))
+
+        await expect(
+            copyMigrationOverlay({ outputRoot: output, repositoryRoot: repo }),
+        ).rejects.toThrow("not a regular file")
+        await expect(
+            readFile(join(outside, "docs.json"), "utf8"),
+        ).resolves.toBe("original\n")
+    })
+
+    it("refuses destination directory symlinks that escape the repository", async () => {
+        const output = await mkdtemp(join(tmpdir(), "margin-output-"))
+        const repo = await mkdtemp(join(tmpdir(), "margin-repo-"))
+        const outside = await mkdtemp(join(tmpdir(), "margin-outside-"))
+        await mkdir(join(output, "guides"), { recursive: true })
+        await writeFile(join(output, "guides", "start.mdx"), "# Start\n")
+        await symlink(outside, join(repo, "guides"))
+
+        await expect(
+            copyMigrationOverlay({ outputRoot: output, repositoryRoot: repo }),
+        ).rejects.toThrow("escapes the repository")
+        await expect(
+            readFile(join(outside, "start.mdx"), "utf8"),
+        ).rejects.toThrow()
     })
 })

@@ -1,5 +1,13 @@
-import { copyFile, mkdir, readdir } from "node:fs/promises"
-import { dirname, join, resolve } from "node:path"
+import {
+    copyFile,
+    lstat,
+    mkdir,
+    readdir,
+    realpath,
+    stat,
+} from "node:fs/promises"
+import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { errorCode } from "../lib/error-code.ts"
 
 const FORBIDDEN_OVERLAY_PATH =
     /(^|\/)\.git(?:\/|$)|(^|\/)node_modules(?:\/|$)|(^|\/)\.env(?:\.|$)/
@@ -39,6 +47,51 @@ export function normalizeTargetPath(targetPath: string): string {
     return normalized
 }
 
+function escapesRoot(root: string, path: string): boolean {
+    const inside = relative(root, path)
+    return inside === ".." || inside.startsWith("../") || isAbsolute(inside)
+}
+
+async function ensureRepositoryDirectory(input: {
+    repositoryRoot: string
+    realRepositoryRoot: string
+    directory: string
+}): Promise<void> {
+    const { repositoryRoot, realRepositoryRoot, directory } = input
+    if (escapesRoot(repositoryRoot, directory))
+        throw new Error(
+            `Migration output directory escapes the repository: ${directory}`,
+        )
+    const parts = relative(repositoryRoot, directory)
+        .split(/[\\/]+/)
+        .filter(Boolean)
+    let current = repositoryRoot
+    for (const part of parts) {
+        const next = join(current, part)
+        try {
+            const info = await stat(next)
+            if (!info.isDirectory())
+                throw new Error(
+                    `Migration output destination is not a directory: ${next}`,
+                )
+        } catch (error) {
+            if (errorCode(error) !== "ENOENT") throw error
+            const realParent = await realpath(current)
+            if (escapesRoot(realRepositoryRoot, realParent))
+                throw new Error(
+                    `Migration output directory escapes the repository: ${next}`,
+                )
+            await mkdir(next)
+        }
+        const realNext = await realpath(next)
+        if (escapesRoot(realRepositoryRoot, realNext))
+            throw new Error(
+                `Migration output directory escapes the repository: ${next}`,
+            )
+        current = next
+    }
+}
+
 /**
  * Copy the conversion output as a non-destructive overlay. Existing files are
  * overwritten only when the converter emitted the same path; files absent from
@@ -51,7 +104,9 @@ export async function copyMigrationOverlay(input: {
 }): Promise<string[]> {
     const outputRoot = resolve(input.outputRoot)
     const targetRelative = normalizeTargetPath(input.targetPath ?? ".")
-    const targetRoot = resolve(input.repositoryRoot, targetRelative)
+    const repositoryRoot = resolve(input.repositoryRoot)
+    const realRepositoryRoot = await realpath(repositoryRoot)
+    const targetRoot = resolve(repositoryRoot, targetRelative)
     const copied: string[] = []
 
     async function walk(directory: string, prefix: string): Promise<void> {
@@ -68,7 +123,20 @@ export async function copyMigrationOverlay(input: {
                     `Migration output contains a non-regular file: ${relativePath}`,
                 )
             const destination = join(targetRoot, relativePath)
-            await mkdir(dirname(destination), { recursive: true })
+            await ensureRepositoryDirectory({
+                repositoryRoot,
+                realRepositoryRoot,
+                directory: dirname(destination),
+            })
+            try {
+                const existing = await lstat(destination)
+                if (!existing.isFile())
+                    throw new Error(
+                        `Migration output destination is not a regular file: ${relativePath}`,
+                    )
+            } catch (error) {
+                if (errorCode(error) !== "ENOENT") throw error
+            }
             await copyFile(full, destination)
             copied.push(
                 targetRelative
@@ -78,7 +146,11 @@ export async function copyMigrationOverlay(input: {
         }
     }
 
-    await mkdir(targetRoot, { recursive: true })
+    await ensureRepositoryDirectory({
+        repositoryRoot,
+        realRepositoryRoot,
+        directory: targetRoot,
+    })
     await walk(outputRoot, "")
     return copied.sort((a, b) => a.localeCompare(b))
 }

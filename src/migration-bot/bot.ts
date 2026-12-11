@@ -99,6 +99,34 @@ async function git(
     return exec({ command: "git", args, cwd: repositoryRoot })
 }
 
+async function ignoredOutputFiles(
+    exec: ExecCommand,
+    repositoryRoot: string,
+    files: string[],
+): Promise<string[]> {
+    const ignored: string[] = []
+    for (let index = 0; index < files.length; index += 100) {
+        const chunk = files.slice(index, index + 100)
+        const checked = await git(exec, repositoryRoot, [
+            "check-ignore",
+            "--",
+            ...chunk,
+        ])
+        if (checked.code === 0)
+            ignored.push(
+                ...checked.stdout
+                    .split("\n")
+                    .map((file) => file.trim())
+                    .filter(Boolean),
+            )
+        else if (checked.code !== 1)
+            throw new MigrationBotError(
+                `Checking ignored migration output failed: ${checked.stderr.trim() || checked.stdout.trim()}`,
+            )
+    }
+    return ignored
+}
+
 async function stageCopiedFiles(
     exec: ExecCommand,
     repositoryRoot: string,
@@ -109,7 +137,7 @@ async function stageCopiedFiles(
             .slice(index, index + 100)
             .map((file) => `:(literal)${file}`)
         await requireSuccess(
-            await git(exec, repositoryRoot, ["add", "-f", "--", ...chunk]),
+            await git(exec, repositoryRoot, ["add", "--", ...chunk]),
             "Staging migration output",
         )
     }
@@ -440,6 +468,16 @@ export async function runMigrationBot(
             repositoryRoot,
             targetPath,
         })
+        const ignoredFiles = await ignoredOutputFiles(
+            exec,
+            repositoryRoot,
+            copiedFiles,
+        )
+        if (ignoredFiles.length > 0)
+            throw new MigrationBotError(
+                `Migration output paths are ignored by the target repository and will not be published:\n${ignoredFiles.join("\n")}\nUpdate the ignore rules or exclude those files with .mintignore/.docsignore before rerunning.`,
+                3,
+            )
         const relativeSource = relative(repositoryRoot, source.root) || "."
         const body = renderPullRequestBody({
             sourceRoot: relativeSource,

@@ -19,6 +19,7 @@ function fakeExec(
         existingPr?: boolean
         conflictingPr?: boolean
         cachedDiffCode?: number
+        ignoredOutput?: string
     } = {},
 ): ExecCommand {
     return async ({ command, args }) => {
@@ -26,6 +27,11 @@ function fakeExec(
         if (command === "git") {
             if (args[0] === "diff")
                 return result({ code: options.cachedDiffCode ?? 1 })
+            if (args[0] === "check-ignore")
+                return result({
+                    code: options.ignoredOutput ? 0 : 1,
+                    stdout: options.ignoredOutput ?? "",
+                })
             if (args[0] === "ls-remote")
                 return result({
                     stdout: options.existingRemoteBranch
@@ -113,9 +119,7 @@ describe("migration bot orchestration", () => {
         expect(migrationCall).toContain(" --json ")
         expect(calls.some((call) => call.includes("gh pr create"))).toBe(true)
         expect(calls.some((call) => call.includes("gh pr merge"))).toBe(false)
-        expect(calls.some((call) => call.startsWith("git add -f --"))).toBe(
-            true,
-        )
+        expect(calls.some((call) => call.startsWith("git add --"))).toBe(true)
         expect(calls.some((call) => call.startsWith("git add -A"))).toBe(false)
         expect(
             calls.findIndex((call) => call.startsWith("git checkout -B")),
@@ -185,6 +189,33 @@ describe("migration bot orchestration", () => {
         expect(calls.some((call) => call.startsWith("git checkout"))).toBe(
             false,
         )
+    })
+
+    it("refuses to publish migration output ignored by the target repository", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        await expect(
+            runMigrationBot({
+                repositoryRoot: repo,
+                toolkitRoot: "/toolkit",
+                targetPath: ".",
+                branch: "margin/mintlify-migration",
+                baseBranch: "main",
+                createPr: true,
+                generateAgentContext: true,
+                exec: fakeExec(calls, {
+                    ignoredOutput: "guides/start.mdx\n",
+                }),
+            }),
+        ).rejects.toThrow("ignored by the target repository")
+        expect(calls.some((call) => call.startsWith("git add"))).toBe(false)
+        expect(calls.some((call) => call.includes("git push"))).toBe(false)
     })
 
     it("resets an existing bot branch when regenerated output is unchanged", async () => {

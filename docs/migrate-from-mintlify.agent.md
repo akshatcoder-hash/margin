@@ -10,6 +10,14 @@ Publish a Mintlify documentation tree without converting `docs.json` or rewritin
 
 [Self-hosting](/deploy/self-host) is the alternative. Complete the shared framework setup in [Quickstart](/quickstart), place the existing documentation tree in the framework's `docs/` directory, replacing its example documentation, or set `DOCS_DIR` to the existing build-accessible folder. Publish with the framework's configured deployment build.
 
+For automation, use the local migration pipeline:
+
+```bash
+bun run migrate:mintlify -- --source <mintlify-docs> --out <migrated-docs> --json <migration-report.json>
+```
+
+The command never modifies the source. It copies publishable files and applies `.mintignore`/`.docsignore` exclusions without copying those ignore-control files, converts a lone legacy `mint.json` to `docs.json`, validates with the real ingest compiler, refuses a non-empty output unless `--force`, rejects overlapping source/output paths after symlink resolution, requires the report path outside both trees, and writes a `version: 1` JSON report containing status, config-field dispositions, diagnostics, and violations. Exit `0` means completed, `1` operational failure, and `2` source validation failure.
+
 ## SDK
 
 No SDK is required for this repository migration.

@@ -29,6 +29,24 @@ Without OAuth credentials, `/migrate` still previews public repositories and sho
 
 [Self-hosting](/deploy/self-host) is the alternative. Both options use the same repository and `docs.json`; Margin is Apache 2.0 licensed. A self-hosted deployment requires the Margin server, build scripts, and database integration, which a docs-only Mintlify repository does not contain. Complete the shared framework setup in [Quickstart](/quickstart), then place the existing documentation tree in the framework's `docs/` directory, replacing its example documentation, or set `DOCS_DIR` to the existing folder available in the build environment. Publish with the framework's configured deployment build.
 
+## Run the local migration pipeline
+
+Use the migration CLI when automation needs a reviewable output tree and report instead of pointing a deployment directly at the source tree:
+
+```bash
+bun install
+bun run migrate:mintlify -- \
+  --source /path/to/mintlify-docs \
+  --out /path/to/migrated-docs \
+  --json /path/to/migration-report.json
+```
+
+The command is local-only and never modifies `--source`. It copies the publishable documentation files to `--out`, honoring `.mintignore` and `.docsignore`; because exclusions are already applied, those ignore-control files are not copied into the output. When the source has only a legacy root `mint.json`, the output carries the same JSON as `docs.json`. It validates the tree with Margin's real ingest compiler before writing output. `--out` must be empty unless `--force` is passed, source and output directories must not contain one another after symlink resolution, and `--json` must name a report path outside both trees.
+
+Exit code `0` means the migration completed, including when warnings remain. Exit code `1` is an operational error such as a missing source, occupied output directory, overlapping trees, or unsafe report path. Exit code `2` means the source content or configuration failed validation; the JSON report is still written when validation produced one, and no partial output tree is written for validation failures.
+
+The report schema is versioned as `version: 1`. It includes `status`, copied-file and page counts, transformations such as `mint.json → docs.json`, the config file selected, disposition entries for present config fields (`supported`, `adapted`, `ignored`, or `extended`) with reasons and suggestions, compiler diagnostics, and validation violations. Automation should treat the disposition reasons as explanatory metadata and use `status`, `diagnostics`, and `violations` for control flow.
+
 ## Check configuration compatibility
 
 Margin classifies configuration behavior as Supported, Adapted, or Ignored. Adapted settings use Margin's implementation, so retain the setting but review its visible effect.

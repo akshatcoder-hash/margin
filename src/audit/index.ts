@@ -881,17 +881,29 @@ function normalizeConfigPath(value: string): string {
     return value.replaceAll("\\", "/").replace(/^\/+/, "").replace(/\/+$/, "")
 }
 
-function openapiIdFromPath(path: string): string {
+function openapiIdFromPath(
+    path: string,
+    taken: ReadonlySet<string> = new Set(),
+): string {
+    const slugify = (value: string) =>
+        value
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+    const withoutSpecExtension = (value: string) =>
+        value.replace(OPENAPI_SPEC_EXTENSION, "")
     const filename = path.split("/").at(-1) ?? path
-    const stem = filename
-        .replace(OPENAPI_SPEC_EXTENSION, "")
-        .replace(/\.(openapi|swagger)$/i, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-    return stem === "" || stem === "openapi" || stem === "swagger"
-        ? "api"
-        : stem
+    const stem = slugify(
+        withoutSpecExtension(filename).replace(/\.(openapi|swagger)$/i, ""),
+    )
+    const base =
+        stem === "" || stem === "openapi" || stem === "swagger" ? "api" : stem
+    if (!taken.has(base)) return base
+    const pathSlug = slugify(withoutSpecExtension(path)) || "api"
+    let id = pathSlug
+    for (let suffix = 2; taken.has(id); suffix += 1)
+        id = `${pathSlug}-${suffix}`
+    return id
 }
 
 interface OpenapiNavigationModel {
@@ -929,9 +941,13 @@ function collectOpenapiNavigationModel(
     }) => {
         const sourcePath = normalizeConfigPath(input.sourcePath)
         if (!existing.has(sourcePath) || seenSources.has(sourcePath)) return
-        let id = input.id ?? openapiIdFromPath(sourcePath)
-        if (seenIds.has(id)) id = openapiIdFromPath(sourcePath)
-        if (seenIds.has(id)) return
+        let id: string
+        if (input.id !== undefined) {
+            if (seenIds.has(input.id)) return
+            id = input.id
+        } else {
+            id = openapiIdFromPath(sourcePath, seenIds)
+        }
         seenIds.add(id)
         seenSources.add(sourcePath)
         specs.push({
@@ -987,6 +1003,7 @@ function collectOpenapiNavigationModel(
                 typeof entry.path === "string" ? entry.path : "api-reference",
         })
     }
+    const navigationStringRefs: string[] = []
     const collectNavigationSpecRefs = (value: unknown) => {
         if (Array.isArray(value)) {
             for (const entry of value) collectNavigationSpecRefs(entry)
@@ -1005,7 +1022,7 @@ function collectOpenapiNavigationModel(
                     typeof entry === "string" &&
                     OPENAPI_SPEC_EXTENSION.test(entry)
                 )
-                    addSpec({ sourcePath: entry, basePath: null })
+                    navigationStringRefs.push(entry)
                 continue
             }
             collectNavigationSpecRefs(entry)
@@ -1019,6 +1036,8 @@ function collectOpenapiNavigationModel(
             for (const entry of apiOpenapi) addApiEntry(entry)
         } else if (apiOpenapi !== undefined) addApiEntry(apiOpenapi)
     }
+    for (const sourcePath of navigationStringRefs)
+        addSpec({ sourcePath, basePath: null })
 
     const conventionalSpecs = openapiPaths.filter((candidate) =>
         OPENAPI_SPEC_PATH.test(candidate),

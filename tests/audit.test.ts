@@ -365,6 +365,69 @@ describe("margin audit engine", () => {
 
         expect(missing?.message).toContain("GET /users")
     })
+
+    it("uses the configured api.openapi directory before inferred nav folders", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-directory-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Directory Docs",
+            description: "Configured OpenAPI directory fixture documentation.",
+            api: {
+                openapi: {
+                    source: "specs/public.yml",
+                    directory: "reference/public",
+                },
+            },
+            navigation: [
+                {
+                    group: "API",
+                    openapi: "specs/public.yml",
+                    pages: [
+                        "index",
+                        "GET /users",
+                        { href: "reference/public/list-users" },
+                    ],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
+
+    it("disambiguates same-named OpenAPI specs in different folders", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-same-name-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "OpenAPI Collision Docs",
+            description: "Same-named OpenAPI specs fixture documentation.",
+            navigation: [
+                {
+                    group: "V1",
+                    openapi: {
+                        source: "v1/openapi.yaml",
+                        directory: "reference/v1",
+                    },
+                    pages: ["GET /one"],
+                },
+                {
+                    group: "V2",
+                    openapi: "v2/openapi.yaml",
+                    pages: ["GET /two"],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "v1/openapi.yaml", "openapi: 3.0.3\n")
+        await writeDocsFile(dir, "v2/openapi.yaml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{

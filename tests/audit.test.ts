@@ -515,6 +515,28 @@ describe("margin audit engine", () => {
 
         expect(rules(report)).not.toContain("navigation-page-missing")
     })
+
+    it("discovers OpenAPI contexts in array-form legacy navigation", async () => {
+        const dir = await mkdtemp(
+            join(tmpdir(), "margin-audit-openapi-legacy-nav-"),
+        )
+        await writeMinimalDocsTree(dir, {
+            name: "Legacy Navigation Docs",
+            description: "Legacy array navigation fixture documentation.",
+            navigation: [
+                {
+                    group: "API",
+                    openapi: "specs/public.yml",
+                    pages: ["GET /users"],
+                },
+            ],
+        })
+        await writeDocsFile(dir, "specs/public.yml", "openapi: 3.0.3\n")
+
+        const report = await auditDocsTree(dir)
+
+        expect(rules(report)).not.toContain("navigation-page-missing")
+    })
 })
 
 function runCli(args: readonly string[]): Promise<{

@@ -905,7 +905,7 @@ function openapiObjectRef(
 async function collectOpenapiNavigationModel(input: {
     root: string
     configPath: string
-    configContent: string
+    configValue: Record<string, unknown>
     markdownPaths: readonly string[]
     metaPaths: readonly string[]
     openapiPaths: readonly string[]
@@ -914,8 +914,18 @@ async function collectOpenapiNavigationModel(input: {
     const standardConfig =
         configPath === "docs.json" || configPath === "mint.json"
     const parsePath = standardConfig ? configPath : "docs.json"
+    const discoveryConfig = Array.isArray(input.configValue.navigation)
+        ? {
+              ...input.configValue,
+              navigation: { groups: input.configValue.navigation },
+          }
+        : input.configValue
     const files: Array<{ path: string; kind: "text"; content: string }> = [
-        { path: parsePath, kind: "text", content: input.configContent },
+        {
+            path: parsePath,
+            kind: "text",
+            content: JSON.stringify(discoveryConfig),
+        },
     ]
     for (const path of [...new Set(input.openapiPaths)].sort()) {
         if (
@@ -1204,7 +1214,7 @@ async function auditConfig(input: {
     const openapiNavigation = await collectOpenapiNavigationModel({
         root: input.root,
         configPath: relative(input.root, path).split(sep).join("/"),
-        configContent,
+        configValue: parsed,
         markdownPaths: input.markdownPaths,
         metaPaths: input.metaPaths,
         openapiPaths: input.openapiPaths,

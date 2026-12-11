@@ -16,7 +16,7 @@ For automation, use the local migration pipeline:
 bun run migrate:mintlify -- --source <mintlify-docs> --out <migrated-docs> --json <migration-report.json>
 ```
 
-The command never modifies the source. It copies publishable files, honors `.mintignore` and `.docsignore`, converts a lone legacy `mint.json` to `docs.json`, validates with the real ingest compiler, refuses a non-empty output unless `--force`, and writes a `version: 1` JSON report containing status, config-field dispositions, diagnostics, and violations. Exit `0` means completed, `1` operational failure, and `2` source validation failure.
+The command never modifies the source. It copies publishable files and applies `.mintignore`/`.docsignore` exclusions without copying those ignore-control files, converts a lone legacy `mint.json` to `docs.json`, validates with the real ingest compiler, refuses a non-empty output unless `--force`, rejects overlapping source/output paths after symlink resolution, requires the report path outside both trees, and writes a `version: 1` JSON report containing status, config-field dispositions, diagnostics, and violations. Exit `0` means completed, `1` operational failure, and `2` source validation failure.
 
 ## SDK
 

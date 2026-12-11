@@ -1,5 +1,13 @@
-import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
-import { dirname, isAbsolute, join, parse, relative, resolve } from "node:path"
+import { mkdir, readdir, realpath, rm, stat, writeFile } from "node:fs/promises"
+import {
+    basename,
+    dirname,
+    isAbsolute,
+    join,
+    parse,
+    relative,
+    resolve,
+} from "node:path"
 import { z } from "zod"
 import {
     compileDocs,
@@ -315,6 +323,20 @@ function isWithin(parent: string, child: string): boolean {
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
 }
 
+async function canonicalPath(path: string): Promise<string> {
+    const missing: string[] = []
+    let current = resolve(path)
+    while (true) {
+        try {
+            return join(await realpath(current), ...missing)
+        } catch (error) {
+            if (!isRecord(error) || error.code !== "ENOENT") throw error
+            missing.unshift(basename(current))
+            current = dirname(current)
+        }
+    }
+}
+
 async function prepareOutputDir(out: string, force: boolean): Promise<void> {
     let exists = false
     try {
@@ -356,6 +378,7 @@ async function writeSnapshot(
 ): Promise<{ copied: number; transformations: string[] }> {
     const writes = new Map<string, DocsSnapshotFile>()
     for (const file of files) {
+        if (/^\.(mintignore|docsignore)$/i.test(file.path)) continue
         const outputPath =
             legacyMintJson && file.path === "mint.json"
                 ? "docs.json"
@@ -393,6 +416,7 @@ export interface MigrateMintlifyOptions {
     source: string
     out: string
     force?: boolean
+    reportPath?: string
 }
 
 export async function migrateMintlify(
@@ -400,10 +424,25 @@ export async function migrateMintlify(
 ): Promise<MigrationReport> {
     const source = resolve(options.source)
     const out = resolve(options.out)
-    if (isWithin(source, out) || isWithin(out, source))
+    const canonicalSource = await canonicalPath(source)
+    const canonicalOut = await canonicalPath(out)
+    if (
+        isWithin(canonicalSource, canonicalOut) ||
+        isWithin(canonicalOut, canonicalSource)
+    )
         throw new Error(
             "source and output directories must not contain one another",
         )
+    if (options.reportPath) {
+        const canonicalReportPath = await canonicalPath(options.reportPath)
+        if (
+            isWithin(canonicalSource, canonicalReportPath) ||
+            isWithin(canonicalOut, canonicalReportPath)
+        )
+            throw new Error(
+                "report path must be outside the source and output directories",
+            )
+    }
     const sourceInfo = await stat(source).catch(() => null)
     if (!sourceInfo?.isDirectory())
         throw new Error(`source directory does not exist: ${source}`)

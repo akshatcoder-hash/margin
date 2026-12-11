@@ -28,7 +28,7 @@ report. The source tree is never modified.
 
   --source  Mintlify docs directory containing docs.json or mint.json
   --out     Empty output directory for the migrated docs tree
-  --json    Write the machine-readable migration report to this path
+  --json    Write the machine-readable migration report to this path outside both trees
   --force   Replace a non-empty output directory
   --help    Show this help
 
@@ -50,6 +50,7 @@ try {
         source: flags.source,
         out: flags.out,
         force: flags.force,
+        reportPath: flags.json,
     })
     if (flags.json) {
         const reportPath = resolve(flags.json)

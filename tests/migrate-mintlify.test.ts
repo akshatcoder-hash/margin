@@ -5,6 +5,7 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -12,6 +13,7 @@ import { dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import { afterAll, describe, expect, it } from "vitest"
 import { z } from "zod"
+import { readDocsDir } from "../src/ingest"
 import {
     migrateMintlify,
     migrationReportSchema,
@@ -157,7 +159,7 @@ describe("migrate:mintlify CLI", () => {
         const source = writeSource("legacy-source", {
             "mint.json": JSON.stringify({ name: "Legacy" }),
             "index.mdx": "# Legacy\n",
-            ".mintignore": "ignored.mdx\n",
+            ".mintignore": "ignored.mdx\ndocs.json\n",
             "ignored.mdx": "# Ignored\n",
         })
         const out = join(scratch, "legacy-out")
@@ -169,7 +171,11 @@ describe("migrate:mintlify CLI", () => {
         expect(existsSync(join(out, "docs.json"))).toBe(true)
         expect(existsSync(join(out, "mint.json"))).toBe(false)
         expect(existsSync(join(out, "ignored.mdx"))).toBe(false)
-        expect(existsSync(join(out, ".mintignore"))).toBe(true)
+        expect(existsSync(join(out, ".mintignore"))).toBe(false)
+        const migratedSnapshot = await readDocsDir(out)
+        expect(
+            migratedSnapshot.files.some((file) => file.path === "docs.json"),
+        ).toBe(true)
     }, 60_000)
 
     it("fails closed for unsafe content before writing output", async () => {
@@ -199,5 +205,43 @@ describe("migrate:mintlify CLI", () => {
             /output directory is not empty/,
         )
         expect(readFileSync(join(out, "keep.txt"), "utf8")).toBe("keep")
+    }, 60_000)
+
+    it("rejects a symlinked source inside a forced output without deleting it", async () => {
+        const out = join(scratch, "symlink-out")
+        const realSource = join(out, "real-source")
+        mkdirSync(realSource, { recursive: true })
+        writeFileSync(join(realSource, "index.mdx"), "# Real\n", "utf8")
+        const linkedSource = join(scratch, "symlinked-source")
+        symlinkSync(realSource, linkedSource, "dir")
+
+        await expect(
+            migrateMintlify({ source: linkedSource, out, force: true }),
+        ).rejects.toThrow(/must not contain one another/)
+        expect(readFileSync(join(realSource, "index.mdx"), "utf8")).toBe(
+            "# Real\n",
+        )
+    }, 60_000)
+
+    it("rejects report paths inside the source or output trees", async () => {
+        const source = writeSource("report-path-source", {
+            "index.mdx": "# Report path\n",
+        })
+        const out = join(scratch, "report-path-out")
+
+        await expect(
+            migrateMintlify({
+                source,
+                out,
+                reportPath: join(source, "report.json"),
+            }),
+        ).rejects.toThrow(/outside the source and output/)
+        await expect(
+            migrateMintlify({
+                source,
+                out,
+                reportPath: join(out, "report.json"),
+            }),
+        ).rejects.toThrow(/outside the source and output/)
     }, 60_000)
 })

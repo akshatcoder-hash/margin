@@ -1,8 +1,8 @@
 import { z } from "zod"
-import { CONFIG_EXTENSION_KEY, DOCS_SITE_STATUSES } from "./constants"
-import { isAllowedUrl } from "./docs-shared"
+import { CONFIG_EXTENSION_KEY, DOCS_SITE_STATUSES } from "./constants.ts"
+import { isAllowedUrl } from "./docs-shared.ts"
 
-export { CONFIG_EXTENSION_KEY, DOCS_SITE_STATUSES } from "./constants"
+export { CONFIG_EXTENSION_KEY, DOCS_SITE_STATUSES } from "./constants.ts"
 
 export {
     applyRedirectPattern,
@@ -17,7 +17,7 @@ export {
     type RedirectPatternPart,
     redirectCaptureTokens,
     resolveDocsApiConfig,
-} from "./docs-shared"
+} from "./docs-shared.ts"
 
 export const CONFIG_EXTENSION_VERSION_KEY: `${typeof CONFIG_EXTENSION_KEY}-version` = `${CONFIG_EXTENSION_KEY}-version`
 export const CONFIG_EXTENSION_VERSION_DEFAULT_KEY: `${typeof CONFIG_EXTENSION_KEY}-version-default` = `${CONFIG_EXTENSION_KEY}-version-default`

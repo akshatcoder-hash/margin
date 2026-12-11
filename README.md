@@ -58,6 +58,21 @@ Run `docker compose down` to stop the database.
 Margin-specific settings live under `x-margin`. Outside Vercel, the only
 required environment variables are `DATABASE_URL` and `SITE_ORIGIN`.
 
+## Audit docs for agents
+
+The local audit CLI measures documentation verbosity, agent-readable structure,
+and metadata gaps without network access, a database, or a running server:
+
+```bash
+npx @maniculehq/margin audit docs
+```
+
+Use `--format json` for machine-readable output and `--fail-under <score>` or
+`--strict` for CI quality gates. In this repository, `bun run audit -- docs`
+runs the same command. Scores are deterministic lint deductions, and estimated
+tokens are a stable characters-per-token heuristic rather than exact tokenizer
+counts. See the [audit guide](docs/agents/audit.mdx).
+
 ## Documentation
 
 - [Configuration](docs/settings/docs-json.mdx): files, `docs.json`, versions,
@@ -68,6 +83,7 @@ required environment variables are `DATABASE_URL` and `SITE_ORIGIN`.
   and telemetry
 - [Agents](docs/agents/overview.mdx) and [link relations](docs/agents/link-relations.mdx):
   Markdown, LLM indexes, MCP, and skills
+- [Audit](docs/agents/audit.mdx): score verbosity, structure, and metadata gaps
 - [Deployment standard](spec/deployment-standard.md): every supported field and
   the MDX security contract
 

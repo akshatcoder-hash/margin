@@ -12,7 +12,7 @@ import {
     docsPageOpenapiPropsSchema,
     isPublicDocsApiOrigin,
     type VersionsManifest,
-} from "../types/docs"
+} from "../types/docs.ts"
 import type { CompiledDocsMeta, CompiledDocsPage } from "./compile"
 import type { DocsViolation } from "./validate"
 

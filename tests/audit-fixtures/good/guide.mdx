@@ -1,0 +1,21 @@
+---
+title: Agent status reference
+description: Interpret each Acme agent connection state and resolve common failures.
+---
+
+# Agent status reference
+
+The agent reports one state at a time. Each state has a direct operational meaning.
+
+## Healthy
+
+Healthy means the agent can reach Acme and send telemetry. No action is required.
+
+## Degraded
+
+Degraded means some telemetry is delayed. Check network egress before restarting the agent.
+
+```text
+state: degraded
+action: check egress
+```

@@ -1,0 +1,93 @@
+---
+title: Audit docs for agents
+description: Measure documentation verbosity, agent-readable structure, and metadata gaps before publishing or migrating.
+---
+
+Margin includes a local audit CLI for documentation quality. It checks a Markdown or MDX tree without network access, a database, or a running Margin server. Use it before publishing, in continuous integration, or after a Mintlify migration to review the result.
+
+The audit is independent of migration conversion. It never rewrites files and never requires a migration command.
+
+## Run the audit
+
+```sh
+npx @maniculehq/margin audit docs
+```
+
+When the package is already installed, run its binary directly:
+
+```sh
+margin audit docs
+```
+
+Inside this repository, the package script runs the same command:
+
+```sh
+bun run audit -- docs
+```
+
+The docs directory defaults to `docs/` when it exists and otherwise to the current directory. The audit reads `.md` and `.mdx` files, `meta.json`, and `docs.json` or legacy `mint.json` when one is present. It honors root `.mintignore` and `.docsignore` exclusions. It also honors a page's `.agent.md` companion as the content agents receive instead of auditing that companion as a separate page.
+
+## Choose output and gates
+
+```sh
+margin audit docs \
+  --format json \
+  --output margin-audit.json \
+  --fail-under 80 \
+  --strict
+```
+
+| Flag | Default | Behavior |
+| --- | --- | --- |
+| `--config <path>` | automatic | Reads a specific `docs.json` or `mint.json`. Relative paths resolve against the audited docs directory. |
+| `--format <human|json>` | `human` | Selects grouped human-readable findings or stable machine-readable JSON. |
+| `--output <path>` | stdout | Writes the selected report format to a file. |
+| `--fail-under <score>` | `0` | Fails the quality gate when the overall score is below the 0–100 threshold. |
+| `--strict` | off | Also fails the quality gate on any warning-severity finding. |
+| `--large-page-tokens <n>` | `2400` | Changes the estimated per-page size budget. |
+
+Exit code `0` means the audit completed and the quality gate passed. Exit code `1` means the audit completed but the gate failed. Exit code `2` means a usage error, unreadable input, or another operational failure.
+
+Error-severity findings always fail the gate. Warnings and info findings do not fail the default gate; use `--strict` when warnings should block a change, or set an explicit `--fail-under` threshold in CI.
+
+## Read the score
+
+The overall score is `0–100`. It is a deterministic lint score, not a model judgment:
+
+```text
+0.35 × token efficiency + 0.40 × agent readability + 0.25 × metadata
+```
+
+Each dimension starts at 100 and subtracts documented rule deductions. File scores use the same weights. Aggregate token efficiency weights files by estimated size, aggregate agent readability weights files by word count, and metadata combines page metadata with configuration metadata when a configuration file exists.
+
+Estimated tokens are `ceil(Markdown source characters / 4)`, including code and excluding frontmatter. They are a stable size heuristic, not a tokenizer-specific count. Use them to compare pages and track waste over time, not as billing or context-window exact measurements.
+
+## Act on findings
+
+Every finding includes a rule identifier, severity, dimension, deduction, rationale, and recommendation. JSON output groups the same information per file and in a top-level `findings` array, with a top-level `gate` object for CI automation.
+
+The audit checks three categories:
+
+- **Token efficiency:** large pages, filler language, repeated sentences, duplicated substantial paragraphs, long sentences, and oversized examples.
+- **Agent readability:** missing or duplicated level-one headings, skipped heading levels, deep nesting, long unstructured sections, unlabeled code fences, missing image alt text, and vague link text.
+- **Metadata:** invalid or missing page frontmatter, weak descriptions, invalid `meta.json`, missing or weak site metadata, navigation references to missing pages, and missing Mintlify metadata that is useful to agents.
+
+OpenAPI operation references such as `GET /users` are treated as generated pages when they sit under a resolvable local OpenAPI specification reference. Operation strings outside that context are audited like other missing local references. References beneath an inferred generated base path are also treated as generated endpoint pages. The audit reuses Margin's local configuration and OpenAPI discovery rules but does not execute the specification or validate that a specific generated endpoint slug exists.
+
+Info findings explain opportunities with small deductions. Warnings identify material quality problems. Errors identify broken metadata or configuration mappings. A zero-deduction informational finding can document context without changing the score.
+
+## Use in CI
+
+Run JSON output with an explicit gate and preserve the report as a build artifact:
+
+```sh
+margin audit docs --format json --output margin-audit.json --fail-under 80
+```
+
+A stricter pull-request check can fail on warnings:
+
+```sh
+margin audit docs --strict
+```
+
+Keep the threshold stable across a migration. Compare the score and rule counts before changing documentation quality settings, because changing `--large-page-tokens` intentionally changes large-page findings.

@@ -29,3 +29,6 @@ src/generated/*
 !tests/fixtures/hugeicons-pro-fake/dist/
 .env
 !.env.example
+
+# Generated audit CLI package entry
+/dist/

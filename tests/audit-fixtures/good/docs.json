@@ -1,0 +1,28 @@
+{
+    "$schema": "https://mintlify.com/docs.json",
+    "name": "Acme Docs",
+    "description": "Build and operate Acme applications with confidence.",
+    "navigation": {
+        "groups": [
+            {
+                "group": "Start",
+                "pages": ["index", "guide"]
+            },
+            {
+                "group": "API",
+                "openapi": "openapi.yaml",
+                "pages": ["GET /users"]
+            }
+        ]
+    },
+    "markdown": {
+        "schema": true,
+        "instructions": "Prefer current Acme v2 examples."
+    },
+    "contextual": {
+        "options": ["copy", "view", "mcp"]
+    },
+    "metadata": {
+        "timestamp": true
+    }
+}

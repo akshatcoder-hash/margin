@@ -11,13 +11,19 @@ import { z } from "zod"
 
 const root = resolve(import.meta.dirname, "../..")
 
+const exportTarget = z.union([
+    z.string(),
+    z.object({ default: z.string() }).passthrough(),
+])
 const exportsMap = z
-    .object({ exports: z.record(z.string(), z.string()) })
+    .object({ exports: z.record(z.string(), exportTarget) })
     .parse(
         JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")),
     ).exports
 
-const entryFiles = Object.entries(exportsMap).flatMap(([, target]) => {
+const entryFiles = Object.entries(exportsMap).flatMap(([, exportValue]) => {
+    const target =
+        typeof exportValue === "string" ? exportValue : exportValue.default
     if (!/\.tsx?$/.test(target)) return []
     if (!target.includes("*")) return [resolve(root, target)]
     const [prefix = "", suffix = ""] = target.split("*")

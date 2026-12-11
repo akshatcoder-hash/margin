@@ -1,0 +1,15 @@
+{
+    "name": "",
+    "description": "Docs",
+    "navigation": {
+        "groups": [
+            {
+                "group": "Start",
+                "pages": ["index", "missing-page"]
+            }
+        ]
+    },
+    "markdown": {
+        "schema": true
+    }
+}

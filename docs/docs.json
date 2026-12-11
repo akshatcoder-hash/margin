@@ -75,6 +75,7 @@
                             "agents/llms-txt",
                             "agents/mcp",
                             "agents/skills",
+                            "agents/audit",
                             "agents/assistant",
                             "agents/content-policy",
                             "agents/link-relations"

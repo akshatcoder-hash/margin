@@ -35,6 +35,18 @@ interface AuditGate {
     reasons: string[]
 }
 
+function terminalSafe(value: string): string {
+    let output = ""
+    for (const character of value) {
+        const code = character.charCodeAt(0)
+        output +=
+            code < 32 || (code >= 127 && code <= 159)
+                ? `\\u${code.toString(16).padStart(4, "0")}`
+                : character
+    }
+    return output
+}
+
 function severityRank(severity: AuditFinding["severity"]): number {
     if (severity === "error") return 0
     if (severity === "warning") return 1
@@ -43,7 +55,7 @@ function severityRank(severity: AuditFinding["severity"]): number {
 
 function formatHuman(report: AuditReport, gate: AuditGate): string {
     const lines = [
-        `Margin audit — ${report.root}`,
+        `Margin audit — ${terminalSafe(report.root)}`,
         "",
         `Score: ${report.score}/100 (${gate.passed ? "quality gate passed" : "quality gate failed"})`,
         `Dimensions: token efficiency ${report.dimensions["token-efficiency"]}/100 · agent readability ${report.dimensions["agent-readability"]}/100 · metadata ${report.dimensions.metadata}/100`,
@@ -56,9 +68,10 @@ function formatHuman(report: AuditReport, gate: AuditGate): string {
         )
     else
         lines.push(
-            `Config: ${report.config.path} (${report.config.format}, ${report.config.status})`,
+            `Config: ${terminalSafe(report.config.path)} (${report.config.format}, ${report.config.status})`,
         )
-    if (!gate.passed) lines.push(`Gate: ${gate.reasons.join("; ")}`)
+    if (!gate.passed)
+        lines.push(`Gate: ${terminalSafe(gate.reasons.join("; "))}`)
     lines.push("", report.scoring.tokenEstimate, "")
 
     if (report.findings.length === 0) {
@@ -72,7 +85,7 @@ function formatHuman(report: AuditReport, gate: AuditGate): string {
         grouped.set(key, [...(grouped.get(key) ?? []), item])
     }
     for (const [path, items] of grouped) {
-        lines.push(path)
+        lines.push(terminalSafe(path))
         items.sort(
             (a, b) =>
                 severityRank(a.severity) - severityRank(b.severity) ||
@@ -80,9 +93,9 @@ function formatHuman(report: AuditReport, gate: AuditGate): string {
         )
         for (const item of items) {
             lines.push(
-                `  ${item.severity} ${item.rule}: ${item.message} (−${item.deduction} ${item.dimension})`,
-                `    why: ${item.rationale}`,
-                `    fix: ${item.recommendation}`,
+                `  ${item.severity} ${item.rule}: ${terminalSafe(item.message)} (−${item.deduction} ${item.dimension})`,
+                `    why: ${terminalSafe(item.rationale)}`,
+                `    fix: ${terminalSafe(item.recommendation)}`,
             )
         }
         lines.push("")

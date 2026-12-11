@@ -16,6 +16,7 @@ import { Route as FaviconDoticoRouteImport } from './routes/favicon[.]ico'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
+import { Route as MigrateRouteImport } from './routes/migrate'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotmdRouteImport } from './routes/sitemap[.]md'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -47,10 +48,17 @@ import { Route as DotwellKnownSkillsIndexDotjsonRouteImport } from './routes/[.]
 import { Route as ApiAgentEventRouteImport } from './routes/api/agent.event'
 import { Route as ApiAgentFeedbackRouteImport } from './routes/api/agent.feedback'
 import { Route as ApiMcpServerCardRouteImport } from './routes/api/mcp.server-card'
+import { Route as ApiMigrateBadgeDotsvgRouteImport } from './routes/api/migrate/badge[.]svg'
+import { Route as ApiMigrateDispatchRouteImport } from './routes/api/migrate/dispatch'
+import { Route as ApiMigratePreviewRouteImport } from './routes/api/migrate/preview'
 import { Route as OgDocsSplatRouteImport } from './routes/og/docs/$'
 import { Route as DotwellKnownAgentSkillsNameFileRouteImport } from './routes/[.]well-known/agent-skills/$name/$file'
 import { Route as DotwellKnownSkillsNameFileRouteImport } from './routes/[.]well-known/skills/$name/$file'
 import { Route as ApiAgentContextSplatRouteImport } from './routes/api.agent.context.$'
+import { Route as ApiMigrateAuthCallbackRouteImport } from './routes/api/migrate/auth/callback'
+import { Route as ApiMigrateAuthLoginRouteImport } from './routes/api/migrate/auth/login'
+import { Route as ApiMigrateAuthLogoutRouteImport } from './routes/api/migrate/auth/logout'
+import { Route as ApiMigrateAuthStatusRouteImport } from './routes/api/migrate/auth/status'
 
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
@@ -85,6 +93,11 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
 const ManifestDotwebmanifestRoute = ManifestDotwebmanifestRouteImport.update({
   id: '/manifest.webmanifest',
   path: '/manifest.webmanifest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MigrateRoute = MigrateRouteImport.update({
+  id: '/migrate',
+  path: '/migrate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -251,6 +264,21 @@ const ApiMcpServerCardRoute = ApiMcpServerCardRouteImport.update({
   path: '/server-card',
   getParentRoute: () => ApiMcpRoute,
 } as any)
+const ApiMigrateBadgeDotsvgRoute = ApiMigrateBadgeDotsvgRouteImport.update({
+  id: '/api/migrate/badge.svg',
+  path: '/api/migrate/badge.svg',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateDispatchRoute = ApiMigrateDispatchRouteImport.update({
+  id: '/api/migrate/dispatch',
+  path: '/api/migrate/dispatch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigratePreviewRoute = ApiMigratePreviewRouteImport.update({
+  id: '/api/migrate/preview',
+  path: '/api/migrate/preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OgDocsSplatRoute = OgDocsSplatRouteImport.update({
   id: '/og/docs/$',
   path: '/og/docs/$',
@@ -273,6 +301,26 @@ const ApiAgentContextSplatRoute = ApiAgentContextSplatRouteImport.update({
   path: '/api/agent/context/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMigrateAuthCallbackRoute = ApiMigrateAuthCallbackRouteImport.update({
+  id: '/api/migrate/auth/callback',
+  path: '/api/migrate/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateAuthLoginRoute = ApiMigrateAuthLoginRouteImport.update({
+  id: '/api/migrate/auth/login',
+  path: '/api/migrate/auth/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateAuthLogoutRoute = ApiMigrateAuthLogoutRouteImport.update({
+  id: '/api/migrate/auth/logout',
+  path: '/api/migrate/auth/logout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateAuthStatusRoute = ApiMigrateAuthStatusRouteImport.update({
+  id: '/api/migrate/auth/status',
+  path: '/api/migrate/auth/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
@@ -282,6 +330,7 @@ export interface FileRoutesByFullPath {
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
+  '/migrate': typeof MigrateRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.md': typeof SitemapDotmdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -313,10 +362,17 @@ export interface FileRoutesByFullPath {
   '/api/agent/event': typeof ApiAgentEventRoute
   '/api/agent/feedback': typeof ApiAgentFeedbackRoute
   '/api/mcp/server-card': typeof ApiMcpServerCardRoute
+  '/api/migrate/badge.svg': typeof ApiMigrateBadgeDotsvgRoute
+  '/api/migrate/dispatch': typeof ApiMigrateDispatchRoute
+  '/api/migrate/preview': typeof ApiMigratePreviewRoute
   '/og/docs/$': typeof OgDocsSplatRoute
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
   '/api/agent/context/$': typeof ApiAgentContextSplatRoute
+  '/api/migrate/auth/callback': typeof ApiMigrateAuthCallbackRoute
+  '/api/migrate/auth/login': typeof ApiMigrateAuthLoginRoute
+  '/api/migrate/auth/logout': typeof ApiMigrateAuthLogoutRoute
+  '/api/migrate/auth/status': typeof ApiMigrateAuthStatusRoute
 }
 export interface FileRoutesByTo {
   '/$': typeof SplatRoute
@@ -326,6 +382,7 @@ export interface FileRoutesByTo {
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
+  '/migrate': typeof MigrateRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.md': typeof SitemapDotmdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -357,10 +414,17 @@ export interface FileRoutesByTo {
   '/api/agent/event': typeof ApiAgentEventRoute
   '/api/agent/feedback': typeof ApiAgentFeedbackRoute
   '/api/mcp/server-card': typeof ApiMcpServerCardRoute
+  '/api/migrate/badge.svg': typeof ApiMigrateBadgeDotsvgRoute
+  '/api/migrate/dispatch': typeof ApiMigrateDispatchRoute
+  '/api/migrate/preview': typeof ApiMigratePreviewRoute
   '/og/docs/$': typeof OgDocsSplatRoute
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
   '/api/agent/context/$': typeof ApiAgentContextSplatRoute
+  '/api/migrate/auth/callback': typeof ApiMigrateAuthCallbackRoute
+  '/api/migrate/auth/login': typeof ApiMigrateAuthLoginRoute
+  '/api/migrate/auth/logout': typeof ApiMigrateAuthLogoutRoute
+  '/api/migrate/auth/status': typeof ApiMigrateAuthStatusRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -371,6 +435,7 @@ export interface FileRoutesById {
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
+  '/migrate': typeof MigrateRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.md': typeof SitemapDotmdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -402,10 +467,17 @@ export interface FileRoutesById {
   '/api/agent/event': typeof ApiAgentEventRoute
   '/api/agent/feedback': typeof ApiAgentFeedbackRoute
   '/api/mcp/server-card': typeof ApiMcpServerCardRoute
+  '/api/migrate/badge.svg': typeof ApiMigrateBadgeDotsvgRoute
+  '/api/migrate/dispatch': typeof ApiMigrateDispatchRoute
+  '/api/migrate/preview': typeof ApiMigratePreviewRoute
   '/og/docs/$': typeof OgDocsSplatRoute
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
   '/api/agent/context/$': typeof ApiAgentContextSplatRoute
+  '/api/migrate/auth/callback': typeof ApiMigrateAuthCallbackRoute
+  '/api/migrate/auth/login': typeof ApiMigrateAuthLoginRoute
+  '/api/migrate/auth/logout': typeof ApiMigrateAuthLogoutRoute
+  '/api/migrate/auth/status': typeof ApiMigrateAuthStatusRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -417,6 +489,7 @@ export interface FileRouteTypes {
     | '/llms-full.txt'
     | '/llms.txt'
     | '/manifest.webmanifest'
+    | '/migrate'
     | '/robots.txt'
     | '/sitemap.md'
     | '/sitemap.xml'
@@ -448,10 +521,17 @@ export interface FileRouteTypes {
     | '/api/agent/event'
     | '/api/agent/feedback'
     | '/api/mcp/server-card'
+    | '/api/migrate/badge.svg'
+    | '/api/migrate/dispatch'
+    | '/api/migrate/preview'
     | '/og/docs/$'
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
     | '/api/agent/context/$'
+    | '/api/migrate/auth/callback'
+    | '/api/migrate/auth/login'
+    | '/api/migrate/auth/logout'
+    | '/api/migrate/auth/status'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$'
@@ -461,6 +541,7 @@ export interface FileRouteTypes {
     | '/llms-full.txt'
     | '/llms.txt'
     | '/manifest.webmanifest'
+    | '/migrate'
     | '/robots.txt'
     | '/sitemap.md'
     | '/sitemap.xml'
@@ -492,10 +573,17 @@ export interface FileRouteTypes {
     | '/api/agent/event'
     | '/api/agent/feedback'
     | '/api/mcp/server-card'
+    | '/api/migrate/badge.svg'
+    | '/api/migrate/dispatch'
+    | '/api/migrate/preview'
     | '/og/docs/$'
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
     | '/api/agent/context/$'
+    | '/api/migrate/auth/callback'
+    | '/api/migrate/auth/login'
+    | '/api/migrate/auth/logout'
+    | '/api/migrate/auth/status'
   id:
     | '__root__'
     | '/$'
@@ -505,6 +593,7 @@ export interface FileRouteTypes {
     | '/llms-full.txt'
     | '/llms.txt'
     | '/manifest.webmanifest'
+    | '/migrate'
     | '/robots.txt'
     | '/sitemap.md'
     | '/sitemap.xml'
@@ -536,10 +625,17 @@ export interface FileRouteTypes {
     | '/api/agent/event'
     | '/api/agent/feedback'
     | '/api/mcp/server-card'
+    | '/api/migrate/badge.svg'
+    | '/api/migrate/dispatch'
+    | '/api/migrate/preview'
     | '/og/docs/$'
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
     | '/api/agent/context/$'
+    | '/api/migrate/auth/callback'
+    | '/api/migrate/auth/login'
+    | '/api/migrate/auth/logout'
+    | '/api/migrate/auth/status'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -550,6 +646,7 @@ export interface RootRouteChildren {
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
+  MigrateRoute: typeof MigrateRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotmdRoute: typeof SitemapDotmdRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -578,10 +675,17 @@ export interface RootRouteChildren {
   DotwellKnownSkillsIndexDotjsonRoute: typeof DotwellKnownSkillsIndexDotjsonRoute
   ApiAgentEventRoute: typeof ApiAgentEventRoute
   ApiAgentFeedbackRoute: typeof ApiAgentFeedbackRoute
+  ApiMigrateBadgeDotsvgRoute: typeof ApiMigrateBadgeDotsvgRoute
+  ApiMigrateDispatchRoute: typeof ApiMigrateDispatchRoute
+  ApiMigratePreviewRoute: typeof ApiMigratePreviewRoute
   OgDocsSplatRoute: typeof OgDocsSplatRoute
   DotwellKnownAgentSkillsNameFileRoute: typeof DotwellKnownAgentSkillsNameFileRoute
   DotwellKnownSkillsNameFileRoute: typeof DotwellKnownSkillsNameFileRoute
   ApiAgentContextSplatRoute: typeof ApiAgentContextSplatRoute
+  ApiMigrateAuthCallbackRoute: typeof ApiMigrateAuthCallbackRoute
+  ApiMigrateAuthLoginRoute: typeof ApiMigrateAuthLoginRoute
+  ApiMigrateAuthLogoutRoute: typeof ApiMigrateAuthLogoutRoute
+  ApiMigrateAuthStatusRoute: typeof ApiMigrateAuthStatusRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -633,6 +737,13 @@ declare module '@tanstack/react-router' {
       path: '/manifest.webmanifest'
       fullPath: '/manifest.webmanifest'
       preLoaderRoute: typeof ManifestDotwebmanifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/migrate': {
+      id: '/migrate'
+      path: '/migrate'
+      fullPath: '/migrate'
+      preLoaderRoute: typeof MigrateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -852,6 +963,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMcpServerCardRouteImport
       parentRoute: typeof ApiMcpRoute
     }
+    '/api/migrate/badge.svg': {
+      id: '/api/migrate/badge.svg'
+      path: '/api/migrate/badge.svg'
+      fullPath: '/api/migrate/badge.svg'
+      preLoaderRoute: typeof ApiMigrateBadgeDotsvgRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/dispatch': {
+      id: '/api/migrate/dispatch'
+      path: '/api/migrate/dispatch'
+      fullPath: '/api/migrate/dispatch'
+      preLoaderRoute: typeof ApiMigrateDispatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/preview': {
+      id: '/api/migrate/preview'
+      path: '/api/migrate/preview'
+      fullPath: '/api/migrate/preview'
+      preLoaderRoute: typeof ApiMigratePreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/docs/$': {
       id: '/og/docs/$'
       path: '/og/docs/$'
@@ -878,6 +1010,34 @@ declare module '@tanstack/react-router' {
       path: '/api/agent/context/$'
       fullPath: '/api/agent/context/$'
       preLoaderRoute: typeof ApiAgentContextSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/callback': {
+      id: '/api/migrate/auth/callback'
+      path: '/api/migrate/auth/callback'
+      fullPath: '/api/migrate/auth/callback'
+      preLoaderRoute: typeof ApiMigrateAuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/login': {
+      id: '/api/migrate/auth/login'
+      path: '/api/migrate/auth/login'
+      fullPath: '/api/migrate/auth/login'
+      preLoaderRoute: typeof ApiMigrateAuthLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/logout': {
+      id: '/api/migrate/auth/logout'
+      path: '/api/migrate/auth/logout'
+      fullPath: '/api/migrate/auth/logout'
+      preLoaderRoute: typeof ApiMigrateAuthLogoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/status': {
+      id: '/api/migrate/auth/status'
+      path: '/api/migrate/auth/status'
+      fullPath: '/api/migrate/auth/status'
+      preLoaderRoute: typeof ApiMigrateAuthStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -917,6 +1077,7 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
+  MigrateRoute: MigrateRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotmdRoute: SitemapDotmdRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
@@ -946,10 +1107,17 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownSkillsIndexDotjsonRoute: DotwellKnownSkillsIndexDotjsonRoute,
   ApiAgentEventRoute: ApiAgentEventRoute,
   ApiAgentFeedbackRoute: ApiAgentFeedbackRoute,
+  ApiMigrateBadgeDotsvgRoute: ApiMigrateBadgeDotsvgRoute,
+  ApiMigrateDispatchRoute: ApiMigrateDispatchRoute,
+  ApiMigratePreviewRoute: ApiMigratePreviewRoute,
   OgDocsSplatRoute: OgDocsSplatRoute,
   DotwellKnownAgentSkillsNameFileRoute: DotwellKnownAgentSkillsNameFileRoute,
   DotwellKnownSkillsNameFileRoute: DotwellKnownSkillsNameFileRoute,
   ApiAgentContextSplatRoute: ApiAgentContextSplatRoute,
+  ApiMigrateAuthCallbackRoute: ApiMigrateAuthCallbackRoute,
+  ApiMigrateAuthLoginRoute: ApiMigrateAuthLoginRoute,
+  ApiMigrateAuthLogoutRoute: ApiMigrateAuthLogoutRoute,
+  ApiMigrateAuthStatusRoute: ApiMigrateAuthStatusRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

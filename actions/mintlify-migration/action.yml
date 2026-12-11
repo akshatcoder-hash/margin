@@ -1,6 +1,5 @@
 name: Mintlify to Margin migration
 description: Detect a Mintlify docs tree, run Margin's migration pipeline, and open or update a reviewable pull request.
-author: Manicule
 
 inputs:
   source-path:

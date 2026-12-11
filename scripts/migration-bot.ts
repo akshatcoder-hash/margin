@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { appendFile } from "node:fs/promises"
-import { fileURLToPath } from "node:url"
+import { resolve } from "node:path"
 import { MigrationBotError, runMigrationBot } from "../src/migration-bot/bot.ts"
 
 function readArgs(argv: string[]): {
@@ -53,7 +53,7 @@ async function main(): Promise<void> {
 
     const repositoryRoot =
         values.get("repo") ?? process.env.GITHUB_WORKSPACE ?? process.cwd()
-    const toolkitRoot = fileURLToPath(new URL("..", import.meta.url))
+    const toolkitRoot = resolve(import.meta.dirname, "..")
     const baseBranch =
         values.get("base") ?? process.env.GITHUB_REF_NAME ?? "main"
 

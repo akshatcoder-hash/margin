@@ -2,7 +2,8 @@ import { Buffer } from "node:buffer"
 import { createFileRoute } from "@tanstack/react-router"
 import { z } from "zod"
 import { env } from "@/env"
-import { GitHubApiError, githubApi, readToken } from "@/lib/migrate-github"
+import { GitHubApiError, githubApi } from "@/lib/migrate-github"
+import { readMigrationSession } from "@/lib/migrate-oauth"
 import {
     buildMigrationPreview,
     fixtureMigrationPreview,
@@ -86,7 +87,7 @@ export const Route = createFileRoute("/api/migrate/preview")({
                 if (env.MIGRATION_PREVIEW_FIXTURE === "1")
                     return json(fixtureMigrationPreview())
 
-                const token = readToken()
+                const token = readMigrationSession(request)?.token
                 try {
                     const repoData = await githubApi({
                         path: `/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`,
@@ -128,7 +129,7 @@ export const Route = createFileRoute("/api/migrate/preview")({
                                 {
                                     error: "repo_not_found",
                                     message:
-                                        "GitHub could not see that repository. Check the owner/repo spelling, or use a GitHub credential with access for private repositories.",
+                                        "GitHub could not see that repository. Check the owner/repo spelling, or connect GitHub for a private repository you can access.",
                                 },
                                 404,
                             )
@@ -138,7 +139,7 @@ export const Route = createFileRoute("/api/migrate/preview")({
                                 {
                                     error: "github_rate_limited",
                                     message:
-                                        "GitHub API access is rate-limited or forbidden. Configure MIGRATION_GITHUB_TOKEN or try again later.",
+                                        "GitHub API access is rate-limited or forbidden. Connect GitHub or try again later.",
                                 },
                                 502,
                             )

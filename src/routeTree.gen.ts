@@ -55,6 +55,10 @@ import { Route as OgDocsSplatRouteImport } from './routes/og/docs/$'
 import { Route as DotwellKnownAgentSkillsNameFileRouteImport } from './routes/[.]well-known/agent-skills/$name/$file'
 import { Route as DotwellKnownSkillsNameFileRouteImport } from './routes/[.]well-known/skills/$name/$file'
 import { Route as ApiAgentContextSplatRouteImport } from './routes/api.agent.context.$'
+import { Route as ApiMigrateAuthCallbackRouteImport } from './routes/api/migrate/auth/callback'
+import { Route as ApiMigrateAuthLoginRouteImport } from './routes/api/migrate/auth/login'
+import { Route as ApiMigrateAuthLogoutRouteImport } from './routes/api/migrate/auth/logout'
+import { Route as ApiMigrateAuthStatusRouteImport } from './routes/api/migrate/auth/status'
 
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
@@ -297,6 +301,26 @@ const ApiAgentContextSplatRoute = ApiAgentContextSplatRouteImport.update({
   path: '/api/agent/context/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMigrateAuthCallbackRoute = ApiMigrateAuthCallbackRouteImport.update({
+  id: '/api/migrate/auth/callback',
+  path: '/api/migrate/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateAuthLoginRoute = ApiMigrateAuthLoginRouteImport.update({
+  id: '/api/migrate/auth/login',
+  path: '/api/migrate/auth/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateAuthLogoutRoute = ApiMigrateAuthLogoutRouteImport.update({
+  id: '/api/migrate/auth/logout',
+  path: '/api/migrate/auth/logout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMigrateAuthStatusRoute = ApiMigrateAuthStatusRouteImport.update({
+  id: '/api/migrate/auth/status',
+  path: '/api/migrate/auth/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
@@ -345,6 +369,10 @@ export interface FileRoutesByFullPath {
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
   '/api/agent/context/$': typeof ApiAgentContextSplatRoute
+  '/api/migrate/auth/callback': typeof ApiMigrateAuthCallbackRoute
+  '/api/migrate/auth/login': typeof ApiMigrateAuthLoginRoute
+  '/api/migrate/auth/logout': typeof ApiMigrateAuthLogoutRoute
+  '/api/migrate/auth/status': typeof ApiMigrateAuthStatusRoute
 }
 export interface FileRoutesByTo {
   '/$': typeof SplatRoute
@@ -393,6 +421,10 @@ export interface FileRoutesByTo {
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
   '/api/agent/context/$': typeof ApiAgentContextSplatRoute
+  '/api/migrate/auth/callback': typeof ApiMigrateAuthCallbackRoute
+  '/api/migrate/auth/login': typeof ApiMigrateAuthLoginRoute
+  '/api/migrate/auth/logout': typeof ApiMigrateAuthLogoutRoute
+  '/api/migrate/auth/status': typeof ApiMigrateAuthStatusRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -442,6 +474,10 @@ export interface FileRoutesById {
   '/.well-known/agent-skills/$name/$file': typeof DotwellKnownAgentSkillsNameFileRoute
   '/.well-known/skills/$name/$file': typeof DotwellKnownSkillsNameFileRoute
   '/api/agent/context/$': typeof ApiAgentContextSplatRoute
+  '/api/migrate/auth/callback': typeof ApiMigrateAuthCallbackRoute
+  '/api/migrate/auth/login': typeof ApiMigrateAuthLoginRoute
+  '/api/migrate/auth/logout': typeof ApiMigrateAuthLogoutRoute
+  '/api/migrate/auth/status': typeof ApiMigrateAuthStatusRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -492,6 +528,10 @@ export interface FileRouteTypes {
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
     | '/api/agent/context/$'
+    | '/api/migrate/auth/callback'
+    | '/api/migrate/auth/login'
+    | '/api/migrate/auth/logout'
+    | '/api/migrate/auth/status'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$'
@@ -540,6 +580,10 @@ export interface FileRouteTypes {
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
     | '/api/agent/context/$'
+    | '/api/migrate/auth/callback'
+    | '/api/migrate/auth/login'
+    | '/api/migrate/auth/logout'
+    | '/api/migrate/auth/status'
   id:
     | '__root__'
     | '/$'
@@ -588,6 +632,10 @@ export interface FileRouteTypes {
     | '/.well-known/agent-skills/$name/$file'
     | '/.well-known/skills/$name/$file'
     | '/api/agent/context/$'
+    | '/api/migrate/auth/callback'
+    | '/api/migrate/auth/login'
+    | '/api/migrate/auth/logout'
+    | '/api/migrate/auth/status'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -634,6 +682,10 @@ export interface RootRouteChildren {
   DotwellKnownAgentSkillsNameFileRoute: typeof DotwellKnownAgentSkillsNameFileRoute
   DotwellKnownSkillsNameFileRoute: typeof DotwellKnownSkillsNameFileRoute
   ApiAgentContextSplatRoute: typeof ApiAgentContextSplatRoute
+  ApiMigrateAuthCallbackRoute: typeof ApiMigrateAuthCallbackRoute
+  ApiMigrateAuthLoginRoute: typeof ApiMigrateAuthLoginRoute
+  ApiMigrateAuthLogoutRoute: typeof ApiMigrateAuthLogoutRoute
+  ApiMigrateAuthStatusRoute: typeof ApiMigrateAuthStatusRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -960,6 +1012,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAgentContextSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/migrate/auth/callback': {
+      id: '/api/migrate/auth/callback'
+      path: '/api/migrate/auth/callback'
+      fullPath: '/api/migrate/auth/callback'
+      preLoaderRoute: typeof ApiMigrateAuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/login': {
+      id: '/api/migrate/auth/login'
+      path: '/api/migrate/auth/login'
+      fullPath: '/api/migrate/auth/login'
+      preLoaderRoute: typeof ApiMigrateAuthLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/logout': {
+      id: '/api/migrate/auth/logout'
+      path: '/api/migrate/auth/logout'
+      fullPath: '/api/migrate/auth/logout'
+      preLoaderRoute: typeof ApiMigrateAuthLogoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/migrate/auth/status': {
+      id: '/api/migrate/auth/status'
+      path: '/api/migrate/auth/status'
+      fullPath: '/api/migrate/auth/status'
+      preLoaderRoute: typeof ApiMigrateAuthStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1034,6 +1114,10 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAgentSkillsNameFileRoute: DotwellKnownAgentSkillsNameFileRoute,
   DotwellKnownSkillsNameFileRoute: DotwellKnownSkillsNameFileRoute,
   ApiAgentContextSplatRoute: ApiAgentContextSplatRoute,
+  ApiMigrateAuthCallbackRoute: ApiMigrateAuthCallbackRoute,
+  ApiMigrateAuthLoginRoute: ApiMigrateAuthLoginRoute,
+  ApiMigrateAuthLogoutRoute: ApiMigrateAuthLogoutRoute,
+  ApiMigrateAuthStatusRoute: ApiMigrateAuthStatusRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

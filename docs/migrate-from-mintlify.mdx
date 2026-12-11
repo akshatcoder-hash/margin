@@ -15,12 +15,11 @@ A Margin deployment can host `/migrate`, a lightweight web flow for repository o
 
 The web flow does not duplicate the migration engine. The core migration contract is `bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>`; the audit contract is `margin audit [docs-dir] [--format human|json] [--fail-under <0-100>]`; the pull-request workflow is `.github/workflows/mintlify-migration.yml` in the target repository. Dispatch uses empty `source-path`, `target-path`, and `base-branch` inputs by default so the workflow auto-detects the docs root and overlay destination.
 
-For hosted dispatch, configure one credential model:
+For hosted dispatch, create a GitHub OAuth app for the Margin deployment. Set its authorization callback URL to `<margin-origin>/api/migrate/auth/callback` (including the base path when Margin is served under a path such as `/docs`), then set `MIGRATION_GITHUB_OAUTH_CLIENT_ID` and `MIGRATION_GITHUB_OAUTH_CLIENT_SECRET` on the deployment. The flow requests the OAuth `repo` scope because GitHub requires that scope for classic OAuth tokens to dispatch workflows in private repositories. The authorized user's token stays in an HTTP-only session cookie and GitHub still enforces that user's repository permissions; the deployment does not lend a server credential to anonymous visitors.
 
-- **GitHub App (recommended):** set `MIGRATION_GITHUB_APP_ID` and `MIGRATION_GITHUB_APP_PRIVATE_KEY` on the Margin deployment, and set `MIGRATION_GITHUB_APP_INSTALL_URL` to the app's public installation URL. The app needs Actions: write and Metadata: read to dispatch the target repository workflow. Install it on each target repository. The workflow itself needs `contents: write`, `pull-requests: write`, and `issues: write` when it runs.
-- **Token (testing only):** set `MIGRATION_GITHUB_TOKEN` to a credential allowed to dispatch Actions in the target repositories. Do not put this token in client-side code or repository documentation.
+The target repository still needs `.github/workflows/mintlify-migration.yml` installed before dispatch. The workflow itself needs `contents: write`, `pull-requests: write`, and `issues: write` when it runs.
 
-Without one of those server-side credentials, `/migrate` still previews public repositories and shows the manual workflow URL instead of pretending that a migration started. `MIGRATION_PREVIEW_FIXTURE=1` is a development-only switch that serves the explicit interface fixture; it is never a substitute for live repository data in production.
+Without OAuth credentials, `/migrate` still previews public repositories and shows the manual workflow URL instead of pretending that a migration started. Private repository previews require the visitor to connect a GitHub account that can see that repository. `MIGRATION_PREVIEW_FIXTURE=1` is a development-only switch that serves the explicit interface fixture; it is never a substitute for live repository data in production.
 
 ## Publish your existing documentation
 

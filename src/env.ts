@@ -76,15 +76,11 @@ export const env = createEnv({
         /** Optional: lifts the GitHub API limit for the server-side stars
          * widget from 60/h per IP to 5000/h. */
         GITHUB_TOKEN: z.string().min(1).optional(),
-        /** Optional token used by the migration web flow to dispatch a
-         * target repository's mintlify-migration.yml workflow. A GitHub App
-         * installation token is preferred for production. */
-        MIGRATION_GITHUB_TOKEN: z.string().min(1).optional(),
-        /** GitHub App credentials for target-repository workflow dispatch. */
-        MIGRATION_GITHUB_APP_ID: z.string().min(1).optional(),
-        MIGRATION_GITHUB_APP_PRIVATE_KEY: z.string().min(1).optional(),
-        /** Public installation URL for the migration GitHub App. */
-        MIGRATION_GITHUB_APP_INSTALL_URL: z.string().url().optional(),
+        /** GitHub OAuth app credentials for the migration web flow. Users
+         * authorize with their own GitHub account; no deployment credential is
+         * lent to anonymous visitors for previews or workflow dispatch. */
+        MIGRATION_GITHUB_OAUTH_CLIENT_ID: z.string().min(1).optional(),
+        MIGRATION_GITHUB_OAUTH_CLIENT_SECRET: z.string().min(1).optional(),
         /** Development-only: serve the explicit interface fixture instead of
          * live GitHub repository metadata. */
         MIGRATION_PREVIEW_FIXTURE: z.enum(["0", "1"]).default("0"),

@@ -3,7 +3,10 @@ import { createFileRoute } from "@tanstack/react-router"
 import { z } from "zod"
 import { env } from "@/env"
 import { GitHubApiError, githubApi } from "@/lib/migrate-github"
-import { readMigrationSession } from "@/lib/migrate-oauth"
+import {
+    migrationOAuthConfigured,
+    readMigrationSession,
+} from "@/lib/migrate-oauth"
 import {
     buildMigrationPreview,
     fixtureMigrationPreview,
@@ -19,6 +22,13 @@ function json(body: unknown, status = 200): Response {
             "Cache-Control": "no-store",
         },
     })
+}
+
+function authHint(ref: { owner: string; repo: string }, token?: string) {
+    if (token || !migrationOAuthConfigured()) return {}
+    return {
+        connectUrl: `/api/migrate/auth/login?repo=${encodeURIComponent(`${ref.owner}/${ref.repo}`)}`,
+    }
 }
 
 const repoResponseSchema = z.object({
@@ -130,6 +140,7 @@ export const Route = createFileRoute("/api/migrate/preview")({
                                     error: "repo_not_found",
                                     message:
                                         "GitHub could not see that repository. Check the owner/repo spelling, or connect GitHub for a private repository you can access.",
+                                    ...authHint(ref, token),
                                 },
                                 404,
                             )
@@ -140,6 +151,7 @@ export const Route = createFileRoute("/api/migrate/preview")({
                                     error: "github_rate_limited",
                                     message:
                                         "GitHub API access is rate-limited or forbidden. Connect GitHub or try again later.",
+                                    ...authHint(ref, token),
                                 },
                                 502,
                             )

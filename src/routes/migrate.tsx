@@ -19,7 +19,7 @@ type PreviewState =
     | { status: "idle" }
     | { status: "loading" }
     | { status: "ready"; preview: MigrationPreview }
-    | { status: "error"; message: string }
+    | { status: "error"; message: string; connectUrl?: string }
 
 type AuthState = {
     configured: boolean
@@ -98,6 +98,10 @@ function MigratePage() {
                             typeof data?.message === "string"
                                 ? data.message
                                 : "The repository preview could not be completed.",
+                        connectUrl:
+                            typeof data?.connectUrl === "string"
+                                ? data.connectUrl
+                                : undefined,
                     })
                     return
                 }
@@ -290,6 +294,17 @@ function MigratePage() {
                             className="mt-5 max-w-2xl rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-red-700 text-sm dark:text-red-200"
                         >
                             {previewState.message}
+                            {previewState.connectUrl ? (
+                                <a
+                                    href={withBase(
+                                        previewState.connectUrl,
+                                        base,
+                                    )}
+                                    className="mt-2 inline-block font-medium underline underline-offset-2"
+                                >
+                                    Connect GitHub
+                                </a>
+                            ) : null}
                         </div>
                     ) : null}
 

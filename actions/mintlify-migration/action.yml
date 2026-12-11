@@ -3,14 +3,6 @@ description: Detect a Mintlify docs tree, run Margin's migration pipeline, and o
 author: Manicule
 
 inputs:
-  margin-repository:
-    description: GitHub repository containing the Margin migration toolkit.
-    required: false
-    default: maniculehq/margin
-  margin-ref:
-    description: Branch, tag, or commit of the Margin migration toolkit to run. Pin this to a commit for production use.
-    required: false
-    default: main
   source-path:
     description: Repository-relative docs root containing docs.json or mint.json. Empty means auto-detect the root or one first-level docs directory.
     required: false
@@ -63,20 +55,15 @@ runs:
       with:
         node-version: 26
 
-    - name: Fetch the Margin migration toolkit
+    - name: Copy the pinned Margin migration toolkit
       shell: bash
-      env:
-        MARGIN_REPOSITORY: ${{ inputs.margin-repository }}
-        MARGIN_REF: ${{ inputs.margin-ref }}
       run: |
         set -euo pipefail
         toolkit="$RUNNER_TEMP/margin-toolkit"
         rm -rf "$toolkit"
         mkdir -p "$toolkit"
-        git -C "$toolkit" init --quiet
-        git -C "$toolkit" remote add origin "https://github.com/${MARGIN_REPOSITORY}.git"
-        git -C "$toolkit" fetch --depth 1 origin "$MARGIN_REF"
-        git -C "$toolkit" checkout --quiet FETCH_HEAD
+        snapshot="$(cd "$GITHUB_ACTION_PATH/../.." && pwd)"
+        cp -a "$snapshot/." "$toolkit/"
 
     - name: Install toolkit dependencies
       shell: bash

@@ -26,5 +26,9 @@ describe("Mintlify migration workflow assets", () => {
             "bun install --frozen-lockfile --linker isolated",
         )
         expect(action).not.toContain("migrate:mintlify")
+        expect(action).toContain("GITHUB_ACTION_PATH")
+        expect(action).not.toContain("margin-ref")
+        expect(action).not.toContain("margin-repository")
+        expect(action).not.toContain("git clone")
     })
 })

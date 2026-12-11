@@ -20,6 +20,7 @@ function fakeExec(
         conflictingPr?: boolean
         cachedDiffCode?: number
         ignoredOutput?: string
+        forkPr?: boolean
     } = {},
 ): ExecCommand {
     return async ({ command, args }) => {
@@ -41,6 +42,8 @@ function fakeExec(
             return result({})
         }
         if (command === "gh") {
+            if (args[0] === "repo" && args[1] === "view")
+                return result({ stdout: "example-owner\n" })
             if (args[0] === "pr" && args[1] === "list")
                 return result({
                     stdout: options.existingPr
@@ -51,6 +54,12 @@ function fakeExec(
                                   baseRefName: options.conflictingPr
                                       ? "release"
                                       : "main",
+                                  headRefName: "margin/mintlify-migration",
+                                  headRepositoryOwner: {
+                                      login: options.forkPr
+                                          ? "fork-owner"
+                                          : "example-owner",
+                                  },
                               },
                           ])
                         : "[]",
@@ -117,6 +126,11 @@ describe("migration bot orchestration", () => {
         expect(migrationCall).toContain(`--source ${repo}`)
         expect(migrationCall).toContain(" --out ")
         expect(migrationCall).toContain(" --json ")
+        expect(
+            calls.some((call) =>
+                call.includes("gh pr list --head margin/mintlify-migration"),
+            ),
+        ).toBe(true)
         expect(calls.some((call) => call.includes("gh pr create"))).toBe(true)
         expect(calls.some((call) => call.includes("gh pr merge"))).toBe(false)
         expect(calls.some((call) => call.startsWith("git add --"))).toBe(true)
@@ -189,6 +203,34 @@ describe("migration bot orchestration", () => {
         expect(calls.some((call) => call.startsWith("git checkout"))).toBe(
             false,
         )
+    })
+
+    it("ignores identically named pull request branches owned by forks", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: ".",
+            branch: "margin/mintlify-migration",
+            baseBranch: "main",
+            createPr: true,
+            generateAgentContext: true,
+            exec: fakeExec(calls, {
+                existingPr: true,
+                conflictingPr: true,
+                forkPr: true,
+            }),
+        })
+
+        expect(migration.status).toBe("pr-created")
+        expect(calls.some((call) => call.includes("gh pr edit"))).toBe(false)
     })
 
     it("refuses to publish migration output ignored by the target repository", async () => {

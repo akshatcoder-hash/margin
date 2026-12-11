@@ -234,6 +234,33 @@ type OpenPullRequest = {
     number: number
     url: string | null
     baseRefName: string | null
+    headRefName: string | null
+    headRepositoryOwnerLogin: string | null
+}
+
+async function repositoryOwner(
+    exec: ExecCommand,
+    repositoryRoot: string,
+    env: NodeJS.ProcessEnv,
+): Promise<string> {
+    const actionsOwner = /^([^/]+)\/[^/]+$/.exec(
+        env.GITHUB_REPOSITORY ?? "",
+    )?.[1]
+    if (actionsOwner) return actionsOwner
+    const viewed = await requireSuccess(
+        await exec({
+            command: "gh",
+            args: ["repo", "view", "--json", "owner", "--jq", ".owner.login"],
+            cwd: repositoryRoot,
+        }),
+        "Looking up the target repository owner",
+    )
+    const owner = viewed.stdout.trim()
+    if (!owner)
+        throw new MigrationBotError(
+            "gh repo view did not return the target repository owner.",
+        )
+    return owner
 }
 
 async function findOpenPullRequest(input: {
@@ -241,8 +268,10 @@ async function findOpenPullRequest(input: {
     repositoryRoot: string
     branch: string
     baseBranch: string
+    env: NodeJS.ProcessEnv
 }): Promise<OpenPullRequest | null> {
-    const { exec, repositoryRoot, branch, baseBranch } = input
+    const { exec, repositoryRoot, branch, baseBranch, env } = input
+    const owner = await repositoryOwner(exec, repositoryRoot, env)
     const listed = await requireSuccess(
         await exec({
             command: "gh",
@@ -254,7 +283,7 @@ async function findOpenPullRequest(input: {
                 "--state",
                 "open",
                 "--json",
-                "number,url,baseRefName",
+                "number,url,baseRefName,headRefName,headRepositoryOwner",
                 "--limit",
                 "100",
             ],
@@ -267,6 +296,9 @@ async function findOpenPullRequest(input: {
         throw new MigrationBotError("gh pr list did not return a JSON array.")
     const open = parsedList.flatMap((item) => {
         if (!isRecord(item) || typeof item.number !== "number") return []
+        const headRepositoryOwner = isRecord(item.headRepositoryOwner)
+            ? item.headRepositoryOwner
+            : null
         return [
             {
                 number: item.number,
@@ -275,16 +307,30 @@ async function findOpenPullRequest(input: {
                     typeof item.baseRefName === "string"
                         ? item.baseRefName
                         : null,
+                headRefName:
+                    typeof item.headRefName === "string"
+                        ? item.headRefName
+                        : null,
+                headRepositoryOwnerLogin:
+                    headRepositoryOwner &&
+                    typeof headRepositoryOwner.login === "string"
+                        ? headRepositoryOwner.login
+                        : null,
             },
         ]
     })
-    const conflicting = open.find((pr) => pr.baseRefName !== baseBranch)
+    const owned = open.filter(
+        (pr) =>
+            pr.headRefName === branch &&
+            pr.headRepositoryOwnerLogin?.toLowerCase() === owner.toLowerCase(),
+    )
+    const conflicting = owned.find((pr) => pr.baseRefName !== baseBranch)
     if (conflicting)
         throw new MigrationBotError(
             `Migration branch ${branch} already has open PR #${conflicting.number} against ${conflicting.baseRefName ?? "an unknown base"}; refusing to replace it with output for ${baseBranch}. Use a different margin/* branch for this base.`,
             2,
         )
-    return open[0] ?? null
+    return owned[0] ?? null
 }
 
 async function upsertPullRequest(input: {
@@ -385,6 +431,7 @@ export async function runMigrationBot(
             repositoryRoot,
             branch: options.branch,
             baseBranch: options.baseBranch,
+            env,
         })
         remoteBranchExisted = (
             await prepareBranch({

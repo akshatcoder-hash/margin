@@ -1,0 +1,104 @@
+name: Mintlify to Margin migration
+description: Detect a Mintlify docs tree, run Margin's migration pipeline, and open or update a reviewable pull request.
+
+inputs:
+  source-path:
+    description: Repository-relative docs root containing docs.json or mint.json. Empty means auto-detect the root or one first-level docs directory.
+    required: false
+    default: ""
+  target-path:
+    description: Repository-relative directory that receives the migration overlay. Empty means the detected docs root. The output is overlaid non-destructively; files absent from conversion output are not deleted.
+    required: false
+    default: ""
+  base-branch:
+    description: Base branch for the migration pull request. Empty means the workflow/default branch supplied by the caller or main.
+    required: false
+    default: ""
+  branch:
+    description: Bot-owned migration branch. Must start with margin/ so user branches cannot be reset.
+    required: false
+    default: margin/mintlify-migration
+  generate-agent-context:
+    description: Generate .cursorrules and reusable agent prompts in the migration output.
+    required: false
+    default: "true"
+  create-pr:
+    description: Commit the overlay on the migration branch and create or update a pull request. When false, only apply the overlay locally.
+    required: false
+    default: "true"
+
+outputs:
+  status:
+    description: pr-created, pr-updated, up-to-date, or applied.
+    value: ${{ steps.migrate.outputs.status }}
+  pr-url:
+    description: URL of the migration pull request, when one exists.
+    value: ${{ steps.migrate.outputs.pr-url }}
+  pr-number:
+    description: Number of the migration pull request, when one exists.
+    value: ${{ steps.migrate.outputs.pr-number }}
+  files-written:
+    description: Number of converted files applied in this run.
+    value: ${{ steps.migrate.outputs.files-written }}
+
+runs:
+  using: composite
+  steps:
+    # oven-sh/setup-bun v2.2.0.
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      with:
+        bun-version: 1.4.3
+
+    # actions/setup-node v7.0.0 (the framework needs Node >= 24).
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      with:
+        node-version: 26
+
+    - name: Copy the pinned Margin migration toolkit
+      shell: bash
+      run: |
+        set -euo pipefail
+        toolkit="$RUNNER_TEMP/margin-toolkit"
+        rm -rf "$toolkit"
+        mkdir -p "$toolkit"
+        snapshot="$(cd "$GITHUB_ACTION_PATH/../.." && pwd)"
+        cp -a "$snapshot/." "$toolkit/"
+
+    - name: Install toolkit dependencies
+      shell: bash
+      working-directory: ${{ runner.temp }}/margin-toolkit
+      run: bun install --frozen-lockfile --linker isolated
+
+    - name: Run the migration bot
+      id: migrate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        INPUT_SOURCE_PATH: ${{ inputs.source-path }}
+        INPUT_TARGET_PATH: ${{ inputs.target-path }}
+        INPUT_BASE_BRANCH: ${{ inputs.base-branch }}
+        INPUT_BRANCH: ${{ inputs.branch }}
+        INPUT_GENERATE_AGENT_CONTEXT: ${{ inputs.generate-agent-context }}
+        INPUT_CREATE_PR: ${{ inputs.create-pr }}
+      run: |
+        set -euo pipefail
+        toolkit="$RUNNER_TEMP/margin-toolkit"
+        args=(
+          --repo "$GITHUB_WORKSPACE"
+          --toolkit "$toolkit"
+          --target-path "$INPUT_TARGET_PATH"
+          --branch "$INPUT_BRANCH"
+        )
+        if [[ -n "$INPUT_SOURCE_PATH" ]]; then
+          args+=(--source "$INPUT_SOURCE_PATH")
+        fi
+        if [[ -n "$INPUT_BASE_BRANCH" ]]; then
+          args+=(--base "$INPUT_BASE_BRANCH")
+        fi
+        if [[ "$INPUT_GENERATE_AGENT_CONTEXT" == "false" ]]; then
+          args+=(--no-agent-context)
+        fi
+        if [[ "$INPUT_CREATE_PR" == "false" ]]; then
+          args+=(--no-pr)
+        fi
+        bun "$toolkit/scripts/migration-bot.ts" "${args[@]}"

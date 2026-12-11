@@ -1,0 +1,14 @@
+{
+    "name": "Fixture Docs",
+    "colors": {
+        "primary": "#2563EB"
+    },
+    "navigation": {
+        "groups": [
+            {
+                "group": "Start",
+                "pages": ["index", "guides/getting-started"]
+            }
+        ]
+    }
+}

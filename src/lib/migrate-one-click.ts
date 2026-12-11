@@ -1,4 +1,14 @@
-import { z } from "zod"
+import {
+    gte,
+    type infer as Infer,
+    int,
+    minLength,
+    object,
+    optional,
+    regex,
+    string,
+    unknown,
+} from "zod/mini"
 
 export const MIGRATION_WORKFLOW_FILE = "mintlify-migration.yml"
 export const LARGE_PAGE_TOKEN_BUDGET = 2400
@@ -7,18 +17,18 @@ export const APPROX_CHARS_PER_TOKEN = 4
 const repoNamePattern = /^[A-Za-z0-9_.-]+$/
 const ownerNamePattern = /^[A-Za-z0-9-]+$/
 
-export const gitHubRepoRefSchema = z.object({
-    owner: z.string().regex(ownerNamePattern),
-    repo: z.string().regex(repoNamePattern),
+export const gitHubRepoRefSchema = object({
+    owner: string().check(regex(ownerNamePattern)),
+    repo: string().check(regex(repoNamePattern)),
 })
-export type GitHubRepoRef = z.infer<typeof gitHubRepoRefSchema>
+export type GitHubRepoRef = Infer<typeof gitHubRepoRefSchema>
 
-export const treeEntrySchema = z.object({
-    path: z.string(),
-    type: z.string(),
-    size: z.number().int().nonnegative().optional(),
+export const treeEntrySchema = object({
+    path: string(),
+    type: string(),
+    size: optional(int().check(gte(0))),
 })
-export type MigrationTreeEntry = z.infer<typeof treeEntrySchema>
+export type MigrationTreeEntry = Infer<typeof treeEntrySchema>
 
 export type MigrationFinding = {
     severity: "info" | "warning" | "error"
@@ -177,16 +187,14 @@ function configFileIn(entries: MigrationTreeEntry[], sourcePath: string) {
 }
 
 function hasConfigDescription(config: unknown): boolean {
-    const parsed = z
-        .object({ description: z.string().min(1).optional() })
-        .safeParse(config)
+    const parsed = object({
+        description: optional(string().check(minLength(1))),
+    }).safeParse(config)
     return Boolean(parsed.success && parsed.data.description)
 }
 
 function hasNavigation(config: unknown): boolean {
-    const parsed = z
-        .object({ navigation: z.unknown().optional() })
-        .safeParse(config)
+    const parsed = object({ navigation: optional(unknown()) }).safeParse(config)
     return Boolean(parsed.success && parsed.data.navigation !== undefined)
 }
 

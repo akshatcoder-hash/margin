@@ -68,8 +68,10 @@ const ALLOWED_DYNAMIC_REFERENCES = new Set<string>([
 const ALLOWED_COMPANY_MENTIONS = new Set<string>([])
 
 // Inline SVG belongs in the generated icon map; these files still draw their
-// own. Shrinks as they move onto chrome icons.
+// own. Shrinks as they move onto chrome icons. The migration badge is an
+// SVG document response, not a UI icon.
 const ALLOWED_SVG_LITERALS = new Set<string>([
+    "src/routes/api/migrate/badge[.]svg.ts",
     "src/components/view-group.tsx",
     "src/routes/$.tsx",
     "src/components/docs-header.tsx",

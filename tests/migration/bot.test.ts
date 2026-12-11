@@ -14,12 +14,18 @@ function result(partial: Partial<ExecResult>): ExecResult {
 
 function fakeExec(
     calls: string[],
-    options: { existingRemoteBranch?: boolean; existingPr?: boolean } = {},
+    options: {
+        existingRemoteBranch?: boolean
+        existingPr?: boolean
+        conflictingPr?: boolean
+        cachedDiffCode?: number
+    } = {},
 ): ExecCommand {
     return async ({ command, args }) => {
         calls.push([command, ...args].join(" "))
         if (command === "git") {
-            if (args[0] === "diff") return result({ code: 1 })
+            if (args[0] === "diff")
+                return result({ code: options.cachedDiffCode ?? 1 })
             if (args[0] === "ls-remote")
                 return result({
                     stdout: options.existingRemoteBranch
@@ -36,6 +42,9 @@ function fakeExec(
                               {
                                   number: 42,
                                   url: "https://github.com/example/repo/pull/42",
+                                  baseRefName: options.conflictingPr
+                                      ? "release"
+                                      : "main",
                               },
                           ])
                         : "[]",
@@ -104,6 +113,13 @@ describe("migration bot orchestration", () => {
         expect(migrationCall).toContain(" --json ")
         expect(calls.some((call) => call.includes("gh pr create"))).toBe(true)
         expect(calls.some((call) => call.includes("gh pr merge"))).toBe(false)
+        expect(calls.some((call) => call.startsWith("git add -f --"))).toBe(
+            true,
+        )
+        expect(calls.some((call) => call.startsWith("git add -A"))).toBe(false)
+        expect(
+            calls.findIndex((call) => call.startsWith("git checkout -B")),
+        ).toBeLessThan(calls.indexOf(migrationCall ?? ""))
         await expect(
             readFile(join(repo, ".cursorrules"), "utf8"),
         ).resolves.toContain("Fake Docs")
@@ -139,5 +155,73 @@ describe("migration bot orchestration", () => {
         ).toBe(true)
         expect(calls.some((call) => call.includes("gh pr edit 42"))).toBe(true)
         expect(calls.some((call) => call.includes("gh pr create"))).toBe(false)
+    })
+
+    it("refuses to reuse a bot branch with an open PR against another base", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        await expect(
+            runMigrationBot({
+                repositoryRoot: repo,
+                toolkitRoot: "/toolkit",
+                targetPath: ".",
+                branch: "margin/mintlify-migration",
+                baseBranch: "main",
+                createPr: true,
+                generateAgentContext: true,
+                exec: fakeExec(calls, {
+                    existingRemoteBranch: true,
+                    existingPr: true,
+                    conflictingPr: true,
+                }),
+            }),
+        ).rejects.toThrow("already has open PR #42 against release")
+        expect(calls.some((call) => call.startsWith("git checkout"))).toBe(
+            false,
+        )
+    })
+
+    it("resets an existing bot branch when regenerated output is unchanged", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Fake Docs", navigation: {} }),
+        )
+        await writeFile(join(repo, "index.mdx"), "# Old\n")
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: ".",
+            branch: "margin/mintlify-migration",
+            baseBranch: "main",
+            createPr: true,
+            generateAgentContext: true,
+            exec: fakeExec(calls, {
+                existingRemoteBranch: true,
+                existingPr: true,
+                cachedDiffCode: 0,
+            }),
+        })
+
+        expect(migration.status).toBe("up-to-date")
+        expect(migration.prNumber).toBe(42)
+        expect(migration.prUrl).toBe("https://github.com/example/repo/pull/42")
+        expect(
+            calls.some((call) =>
+                call.includes(
+                    "push --force-with-lease origin HEAD:refs/heads/margin/mintlify-migration",
+                ),
+            ),
+        ).toBe(true)
+        expect(calls.some((call) => call.includes("git commit"))).toBe(false)
+        expect(calls.some((call) => call.includes("gh pr edit"))).toBe(false)
     })
 })

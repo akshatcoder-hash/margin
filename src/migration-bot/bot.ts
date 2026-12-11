@@ -99,6 +99,22 @@ async function git(
     return exec({ command: "git", args, cwd: repositoryRoot })
 }
 
+async function stageCopiedFiles(
+    exec: ExecCommand,
+    repositoryRoot: string,
+    files: string[],
+): Promise<void> {
+    for (let index = 0; index < files.length; index += 100) {
+        const chunk = files
+            .slice(index, index + 100)
+            .map((file) => `:(literal)${file}`)
+        await requireSuccess(
+            await git(exec, repositoryRoot, ["add", "-f", "--", ...chunk]),
+            "Staging migration output",
+        )
+    }
+}
+
 async function requireSuccess(
     result: ExecResult,
     description: string,
@@ -186,15 +202,19 @@ async function prepareBranch(input: {
     return { remoteBranchExisted }
 }
 
-async function upsertPullRequest(input: {
+type OpenPullRequest = {
+    number: number
+    url: string | null
+    baseRefName: string | null
+}
+
+async function findOpenPullRequest(input: {
     exec: ExecCommand
     repositoryRoot: string
     branch: string
     baseBranch: string
-    title: string
-    bodyPath: string
-}): Promise<{ number: number; url: string | null; existed: boolean }> {
-    const { exec, repositoryRoot, branch, baseBranch, title, bodyPath } = input
+}): Promise<OpenPullRequest | null> {
+    const { exec, repositoryRoot, branch, baseBranch } = input
     const listed = await requireSuccess(
         await exec({
             command: "gh",
@@ -203,31 +223,60 @@ async function upsertPullRequest(input: {
                 "list",
                 "--head",
                 branch,
-                "--base",
-                baseBranch,
                 "--state",
                 "open",
                 "--json",
-                "number,url",
+                "number,url,baseRefName",
                 "--limit",
-                "1",
+                "100",
             ],
             cwd: repositoryRoot,
         }),
-        "Looking up an existing migration pull request",
+        "Looking up existing migration pull requests",
     )
     const parsedList: unknown = JSON.parse(listed.stdout || "[]")
     if (!Array.isArray(parsedList))
         throw new MigrationBotError("gh pr list did not return a JSON array.")
-    const current = parsedList.flatMap((item) => {
+    const open = parsedList.flatMap((item) => {
         if (!isRecord(item) || typeof item.number !== "number") return []
         return [
             {
                 number: item.number,
                 url: typeof item.url === "string" ? item.url : null,
+                baseRefName:
+                    typeof item.baseRefName === "string"
+                        ? item.baseRefName
+                        : null,
             },
         ]
-    })[0]
+    })
+    const conflicting = open.find((pr) => pr.baseRefName !== baseBranch)
+    if (conflicting)
+        throw new MigrationBotError(
+            `Migration branch ${branch} already has open PR #${conflicting.number} against ${conflicting.baseRefName ?? "an unknown base"}; refusing to replace it with output for ${baseBranch}. Use a different margin/* branch for this base.`,
+            2,
+        )
+    return open[0] ?? null
+}
+
+async function upsertPullRequest(input: {
+    exec: ExecCommand
+    repositoryRoot: string
+    branch: string
+    baseBranch: string
+    title: string
+    bodyPath: string
+    current: OpenPullRequest | null
+}): Promise<{ number: number; url: string | null; existed: boolean }> {
+    const {
+        exec,
+        repositoryRoot,
+        branch,
+        baseBranch,
+        title,
+        bodyPath,
+        current,
+    } = input
     if (current) {
         await requireSuccess(
             await exec({
@@ -300,6 +349,25 @@ export async function runMigrationBot(
             "Target repository has uncommitted changes. The migration bot requires a clean checkout so it cannot overwrite operator work.",
         )
 
+    let existingPr: OpenPullRequest | null = null
+    let remoteBranchExisted = false
+    if (options.createPr) {
+        existingPr = await findOpenPullRequest({
+            exec,
+            repositoryRoot,
+            branch: options.branch,
+            baseBranch: options.baseBranch,
+        })
+        remoteBranchExisted = (
+            await prepareBranch({
+                exec,
+                repositoryRoot,
+                branch: options.branch,
+                baseBranch: options.baseBranch,
+            })
+        ).remoteBranchExisted
+    }
+
     let source: MintlifySource
     try {
         source = await locateMintlifySource({
@@ -316,15 +384,6 @@ export async function runMigrationBot(
     const targetPath = options.targetPath
         ? normalizeTargetPath(options.targetPath)
         : relative(repositoryRoot, source.root) || "."
-
-    let remoteBranchExisted = false
-    if (options.createPr)
-        ({ remoteBranchExisted } = await prepareBranch({
-            exec,
-            repositoryRoot,
-            branch: options.branch,
-            baseBranch: options.baseBranch,
-        }))
 
     const temp = await mkdtemp(join(tmpdir(), "margin-migration-"))
     const outputRoot = join(temp, "output")
@@ -407,37 +466,40 @@ export async function runMigrationBot(
             }
         }
 
-        await requireSuccess(
-            await git(exec, repositoryRoot, [
-                "add",
-                "-A",
-                "--",
-                targetPath || ".",
-            ]),
-            "Staging migration output",
-        )
+        await stageCopiedFiles(exec, repositoryRoot, copiedFiles)
         const cached = await git(exec, repositoryRoot, [
             "diff",
             "--cached",
             "--quiet",
         ])
         if (cached.code === 0) {
+            if (remoteBranchExisted)
+                await requireSuccess(
+                    await git(exec, repositoryRoot, [
+                        "push",
+                        "--force-with-lease",
+                        "origin",
+                        `HEAD:refs/heads/${options.branch}`,
+                    ]),
+                    `Resetting migration branch ${options.branch} to the up-to-date base`,
+                )
             await writeGithubOutput(env, {
                 status: "up-to-date",
                 "files-written": "0",
-                "pr-url": null,
+                "pr-url": existingPr?.url ?? null,
+                "pr-number": existingPr ? String(existingPr.number) : null,
             })
             await writeStepSummary(
                 env,
-                "## Mintlify migration\n\nThe migration output is unchanged; no pull request update was needed.",
+                "## Mintlify migration\n\nThe migration output is unchanged; the bot branch was synchronized with the base branch.",
             )
             return {
                 status: "up-to-date",
                 sourceRoot: source.root,
                 copiedFiles: [],
                 generatedFiles,
-                prUrl: null,
-                prNumber: null,
+                prUrl: existingPr?.url ?? null,
+                prNumber: existingPr?.number ?? null,
             }
         }
         if (cached.code !== 1)
@@ -475,6 +537,7 @@ export async function runMigrationBot(
             baseBranch: options.baseBranch,
             title,
             bodyPath,
+            current: existingPr,
         })
         await writeGithubOutput(env, {
             status: pr.existed ? "pr-updated" : "pr-created",

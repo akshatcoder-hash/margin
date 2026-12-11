@@ -27,6 +27,7 @@ bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>
 - The migration pipeline is local-only and never mutates `--source`.
 - The bot requires a clean target checkout.
 - The overlay overwrites only paths emitted by the converter and does not delete files absent from converter output.
+- Output paths ignored by the target repository or crossing destination symlinks fail the run instead of being published or written through.
 - Each run resets only the bot-owned `margin/*` branch to the base branch, so reruns update the same pull request idempotently.
 - An empty diff reports `up-to-date`, resets any existing bot branch to the base, and opens no new pull request.
 - The bot refuses to reuse a branch whose open pull request targets a different base branch.

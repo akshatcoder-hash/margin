@@ -18,8 +18,8 @@ The pipeline is local-only, never mutates `--source`, and writes a versioned JSO
 ## Set up the workflow
 
 1. Copy `examples/workflows/mintlify-migration.yml` from the Margin repository to `.github/workflows/mintlify-migration.yml` in the Mintlify documentation repository.
-2. Pin `maniculehq/margin/actions/mintlify-migration@main` to a reviewed Margin commit instead of `main`, or set the action's `margin-ref` input to that commit.
-3. Run the workflow manually from GitHub's Actions tab. Owners, members, and collaborators can also comment `/margin migrate` on an issue.
+2. Pin `maniculehq/margin/actions/mintlify-migration@main` to a reviewed Margin commit instead of `main`. The action runs the migration toolkit from that same pinned snapshot.
+3. Run the workflow manually from GitHub's Actions tab. Users with write, maintain, or admin repository permission can also comment `/margin migrate` on an issue.
 4. Review the pull request titled **Migrate Mintlify documentation to Margin**. Merge it only after checking warnings, changed files, and real ingest/build validation.
 
 The action implementation lives at `actions/mintlify-migration/action.yml` for review and reuse.
@@ -37,9 +37,9 @@ The action implementation lives at `actions/mintlify-migration/action.yml` for r
 
 ## Understand safety and idempotency
 
-The overlay is non-destructive: files emitted by the converter overwrite the same paths on the migration branch, while files absent from the converter output are left in place. The bot does not delete source files. Each run resets only the bot-owned `margin/*` branch to the base branch before applying fresh output, so reruns are idempotent and update the same pull request instead of opening duplicates. If conversion produces no diff, the run reports `up-to-date` and opens nothing.
+The overlay is non-destructive: files emitted by the converter overwrite the same paths on the migration branch, while files absent from the converter output are left in place. The bot does not delete source files. Each run resets only the bot-owned `margin/*` branch to the base branch before applying fresh output, so reruns are idempotent and update the same pull request instead of opening duplicates. If conversion produces no diff, the run reports `up-to-date`, resets any existing bot branch to the base, and opens nothing new. The run refuses to reuse a bot branch that already has an open pull request against a different base branch.
 
-Failure behavior is conservative. The target checkout must be clean, detection must find exactly one documentation root unless `source-path` is explicit, the migration report must be valid JSON, and converter-reported errors stop the run. The remote branch and pull request are touched only after conversion, agent-context generation, overlay copying, and a successful local commit. A failed run therefore leaves the source branch and existing review pull request untouched.
+Failure behavior is conservative. The target checkout must be clean, detection must find exactly one documentation root unless `source-path` is explicit, the migration report must be valid JSON, and converter-reported errors stop the run. The remote branch and pull request are touched only after conversion, agent-context generation, overlay copying, and the staged-diff check complete; nonempty output must also commit locally. A failed run therefore leaves the source branch and existing review pull request untouched.
 
 ## Token, permissions, and secrets
 
@@ -51,9 +51,9 @@ The workflow uses GitHub's automatic token. Do not hardcode a token or commit cr
 | `pull-requests: write` | Create or update the migration pull request. |
 | `issues: write` | Post success/failure feedback when the run was triggered by an issue comment. |
 
-No additional secret is required when the public `maniculehq/margin` toolkit is used. The automatic `GITHUB_TOKEN` is scoped to the target repository and cannot read an unrelated private toolkit repository; keep the toolkit public, vendor the workflow, or use a toolkit copy the workflow can already access. Protected branch rules still apply to the resulting pull request, and reviews/status checks can remain required.
+No additional secret is required when the public `maniculehq/margin` action is used. The automatic `GITHUB_TOKEN` is scoped to the target repository and cannot read an unrelated private toolkit repository; keep the action repository public or use a copy the workflow can access through GitHub's normal action-resolution rules. Protected branch rules still apply to the resulting pull request, and reviews/status checks can remain required.
 
-Issue-comment triggering is restricted to comments whose author association is owner, member, or collaborator. Manual workflow dispatch remains controlled by the repository's normal Actions permissions.
+Issue-comment triggering is restricted to comments whose author association is owner, member, or collaborator, and the workflow verifies that the commenter has write, maintain, or admin repository permission before running migration steps. Manual workflow dispatch remains controlled by the repository's normal Actions permissions.
 
 ## Generated agent context
 

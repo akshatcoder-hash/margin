@@ -5,8 +5,8 @@ Use Margin's migration workflow to produce a reviewable pull request for a Mintl
 ## Do this
 
 1. Copy `examples/workflows/mintlify-migration.yml` to `.github/workflows/mintlify-migration.yml` in the target repository.
-2. Pin `maniculehq/margin/actions/mintlify-migration@main` or the action's `margin-ref` input to a reviewed Margin commit containing the migration pipeline.
-3. Run the workflow manually, or comment `/margin migrate` on an issue as an owner, member, or collaborator.
+2. Pin `maniculehq/margin/actions/mintlify-migration@main` to a reviewed Margin commit containing the migration pipeline. The action runs the toolkit from the same pinned snapshot.
+3. Run the workflow manually, or comment `/margin migrate` on an issue as a user with write, maintain, or admin repository permission.
 4. Review warnings, changed files, and real ingest/build validation before merging the pull request.
 
 Pipeline contract:
@@ -28,8 +28,9 @@ bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>
 - The bot requires a clean target checkout.
 - The overlay overwrites only paths emitted by the converter and does not delete files absent from converter output.
 - Each run resets only the bot-owned `margin/*` branch to the base branch, so reruns update the same pull request idempotently.
-- An empty diff reports `up-to-date` and opens no pull request.
-- Conversion/report failures stop the run before remote branch or pull-request mutation.
+- An empty diff reports `up-to-date`, resets any existing bot branch to the base, and opens no new pull request.
+- The bot refuses to reuse a branch whose open pull request targets a different base branch.
+- Conversion/report failures stop the run before remote branch or pull-request mutation; only a completed conversion and staged-diff check can reset an existing empty branch.
 
 ## Token and permissions
 
@@ -41,7 +42,7 @@ The workflow uses GitHub's automatic token; do not hardcode credentials.
 | `pull-requests: write` | Create or update the migration pull request. |
 | `issues: write` | Post feedback for issue-comment triggers. |
 
-No additional secret is required with the public `maniculehq/margin` toolkit. The target repository's `GITHUB_TOKEN` cannot read an unrelated private toolkit repository. Protected branch reviews and status checks still apply.
+No additional secret is required with the public `maniculehq/margin` action. The target repository's `GITHUB_TOKEN` cannot read an unrelated private toolkit repository. Protected branch reviews and status checks still apply.
 
 ## Generated agent context
 

@@ -116,6 +116,11 @@ const REVIEWED: Array<{ names: string[]; license: string; reason: string }> = [
         license: "EPL-2.0",
         reason: "mermaid's layout engine; weak file-level copyleft, shipped unmodified",
     },
+    {
+        names: ["elkjs"],
+        license: "EPL-2.0 OR GPL-3.0-or-later",
+        reason: "elkjs offers EPL-2.0 as an option and ships its text in LICENSE.md",
+    },
 ]
 
 const spdx = z

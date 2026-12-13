@@ -36,9 +36,11 @@ import { ThemeSwitch } from "fumadocs-ui/layouts/shared/slots/theme-switch"
 import {
     Component,
     type ComponentProps,
+    createContext,
     lazy,
     type ReactNode,
     Suspense,
+    use,
     useCallback,
     useEffect,
     useLayoutEffect,
@@ -2306,6 +2308,15 @@ function Page() {
             )
         ) : undefined
 
+    const layoutSlotsValue = useMemo(
+        () => ({
+            logo,
+            logoHref,
+            aiEnabled: searchMode === "ai",
+        }),
+        [logo, logoHref, searchMode],
+    )
+
     const chromeAndContent = (
         <>
             {/* Desktop header band + tab row. The sticky
@@ -2468,72 +2479,7 @@ function Page() {
                         </>
                     ),
                 }}
-                slots={{
-                    // The band owns logo, search and theme toggle on desktop;
-                    // md:hidden keeps them for the mobile header + drawer.
-                    // The mobile header logo caps at h-6 (a compact
-                    // 24px wordmark vs the band's 28px).
-                    navTitle: (props) => (
-                        <ChromeLink
-                            href={logoHref}
-                            {...props}
-                            className={cn(
-                                props.className,
-                                "md:hidden [&_img]:h-6",
-                            )}
-                        >
-                            {logo}
-                        </ChromeLink>
-                    ),
-                    // Hamburger drawer trigger — the explicit
-                    // children replace the SidebarIcon the subnav passes.
-                    // root/useSidebar keep fumadocs' defaults; the slot is
-                    // all-or-nothing. The provider wrapper adds dialog-like
-                    // Escape dismissal to the drawer.
-                    sidebar: {
-                        provider: SidebarProviderWithEscape,
-                        root: Sidebar,
-                        useSidebar,
-                        trigger: (props) => (
-                            <SidebarTrigger {...props}>
-                                <MenuIcon className="size-4.5" />
-                            </SidebarTrigger>
-                        ),
-                    },
-                    themeSwitch: (props) => (
-                        // The mobile header/drawer control row carries
-                        // the ONLY sub-md Search (the drawer's z-40
-                        // overlay covers the z-30 header — ),
-                        // Assistant trigger — the desktop band (their other
-                        // home) is max-md:hidden (review findings). The
-                        // locale switcher is fumadocs' own drawer select
-                        // (RootProvider i18n), so it is NOT repeated here.
-                        <>
-                            <SearchTrigger className="text-fd-muted-foreground md:hidden" />
-                            {searchMode === "ai" ? (
-                                <DrawerAssistantTrigger />
-                            ) : null}
-                            <ThemeSwitch
-                                {...props}
-                                // The slot bypasses fumadocs' default wiring
-                                // that spreads layout themeSwitch options in
-                                // — restate the 3-state mode or the drawer
-                                // falls back to the 2-state toggle.
-                                mode="light-dark"
-                                className={cn(props.className, "md:hidden")}
-                            />
-                        </>
-                    ),
-                    searchTrigger: {
-                        sm: SearchTrigger,
-                        full: (props) => (
-                            <FullSearchTrigger
-                                {...props}
-                                className={cn(props.className, "md:hidden")}
-                            />
-                        ),
-                    },
-                }}
+                slots={DOCS_LAYOUT_SLOTS}
             >
                 {searchMode === "ai" ? (
                     <>
@@ -2637,10 +2583,100 @@ function Page() {
                     RootProvider, so the search dialog can hand a query to
                     the Assistant); the header trigger, the panel and the
                     floating bar all read it from there. */}
-                {chromeAndContent}
+                <DocsLayoutSlotsContext value={layoutSlotsValue}>
+                    {chromeAndContent}
+                </DocsLayoutSlotsContext>
             </VariationsProvider>
         </div>
     )
+}
+
+const DocsLayoutSlotsContext = createContext<{
+    logo: ReactNode
+    logoHref: string
+    aiEnabled: boolean
+}>({
+    logo: null,
+    logoHref: "/",
+    aiEnabled: false,
+})
+
+// The band owns logo, search and theme toggle on desktop; md:hidden keeps them
+// for the mobile header + drawer. The mobile header logo caps at h-6 (a compact
+// 24px wordmark vs the band's 28px).
+function MobileNavTitle(props: ComponentProps<"a">) {
+    const { logo, logoHref } = use(DocsLayoutSlotsContext)
+    return (
+        <ChromeLink
+            href={logoHref}
+            {...props}
+            className={cn(props.className, "md:hidden [&_img]:h-6")}
+        >
+            {logo}
+        </ChromeLink>
+    )
+}
+
+// Hamburger drawer trigger — the explicit children replace the SidebarIcon the
+// subnav passes.
+function MobileSidebarTrigger(props: ComponentProps<"button">) {
+    return (
+        <SidebarTrigger {...props}>
+            <MenuIcon className="size-4.5" />
+        </SidebarTrigger>
+    )
+}
+
+// The mobile header/drawer control row carries the ONLY sub-md Search (the
+// drawer's z-40 overlay covers the z-30 header) and Assistant trigger — the
+// desktop band (their other home) is max-md:hidden. The locale switcher is
+// fumadocs' own drawer select (RootProvider i18n), so it is NOT repeated here.
+function MobileThemeSwitch(props: ComponentProps<typeof ThemeSwitch>) {
+    const { aiEnabled } = use(DocsLayoutSlotsContext)
+    return (
+        <>
+            <SearchTrigger className="text-fd-muted-foreground md:hidden" />
+            {aiEnabled ? <DrawerAssistantTrigger /> : null}
+            <ThemeSwitch
+                {...props}
+                // The slot bypasses fumadocs' default wiring that spreads
+                // layout themeSwitch options in — restate the mode or the
+                // drawer falls back to the 2-state toggle.
+                mode="light-dark"
+                className={cn(props.className, "md:hidden")}
+            />
+        </>
+    )
+}
+
+function MobileFullSearchTrigger(
+    props: ComponentProps<typeof FullSearchTrigger>,
+) {
+    return (
+        <FullSearchTrigger
+            {...props}
+            className={cn(props.className, "md:hidden")}
+        />
+    )
+}
+
+// root/useSidebar keep fumadocs' defaults; the sidebar slot is all-or-nothing.
+// The provider wrapper adds dialog-like Escape dismissal to the drawer.
+const DOCS_LAYOUT_SLOTS: NonNullable<
+    ComponentProps<typeof DocsLayout>["slots"]
+> = {
+    navTitle: MobileNavTitle,
+    sidebar: {
+        provider: SidebarProviderWithEscape,
+        root: Sidebar,
+        useSidebar,
+        trigger: MobileSidebarTrigger,
+    },
+    themeSwitch: MobileThemeSwitch,
+    searchTrigger: {
+        sm: SearchTrigger,
+        full: MobileFullSearchTrigger,
+    },
 }
 
 /**

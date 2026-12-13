@@ -904,7 +904,7 @@ describe.skipIf(!runnable)("browser acceptance harness", () => {
 
             it("900px window runs the drawer sidebar, desktop the full one", async () => {
                 // fumadocs' drawer/full switch is patched from 768px to
-                // 1024px (patches/fumadocs-ui@16.17.7.patch): inside the
+                // 1024px (patches/fumadocs-ui@16.20.4.patch): inside the
                 // 768–1023 window the desktop aside must NOT render — the
                 // earlier 768px boundary left the header chrome half-hidden.
                 const tablet = await browser.newContext({ viewport: TABLET })

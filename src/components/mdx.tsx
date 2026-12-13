@@ -42,6 +42,7 @@ import {
     useContext,
     useEffect,
     useId,
+    useMemo,
     useRef,
     useState,
 } from "react"
@@ -370,18 +371,19 @@ function codeText(node: ReactNode): string {
     return ""
 }
 
+const CodeBlockMetaContext = createContext<{
+    code: ReactNode
+    /** Shiki's language id, when the compiled block carries one. */
+    language: string | null
+}>({ code: null, language: null })
+
 /**
  * Code block action cluster: fumadocs' copy button (the
  * default child) plus "Ask AI about this code" when the Assistant exists and
  * "Report issue" when the site is repo-bound. Copy-only otherwise.
  */
-function CodeBlockActions(props: {
-    className?: string
-    children?: ReactNode
-    code: ReactNode
-    /** Shiki's language id, when the compiled block carries one. */
-    language: string | null
-}) {
+function CodeBlockActions(props: { className?: string; children?: ReactNode }) {
+    const { code, language } = use(CodeBlockMetaContext)
     const assistant = use(AISearchActionsContext)
     const issueUrl = use(CodeIssueContext)
     const strings = useChromeStrings()
@@ -415,7 +417,7 @@ function CodeBlockActions(props: {
                     page_path:
                         stripBase(location.pathname, basePath()) ??
                         location.pathname,
-                    language: props.language,
+                    language,
                     in_code_group:
                         event.currentTarget.closest('[role="tabpanel"]') !==
                         null,
@@ -452,7 +454,7 @@ function CodeBlockActions(props: {
                     className={action}
                     onClick={() =>
                         assistant.ask(
-                            `${strings.askAiAboutCode}:\n\n\`\`\`\n${codeText(props.code).trim()}\n\`\`\``,
+                            `${strings.askAiAboutCode}:\n\n\`\`\`\n${codeText(code).trim()}\n\`\`\``,
                         )
                     }
                 >
@@ -474,7 +476,7 @@ function CodeBlockActions(props: {
                         const body = url.searchParams.get("body") ?? ""
                         url.searchParams.set(
                             "body",
-                            `${body}\n\nCode:\n\n\`\`\`\n${codeText(props.code).trim().slice(0, 2000)}\n\`\`\``,
+                            `${body}\n\nCode:\n\n\`\`\`\n${codeText(code).trim().slice(0, 2000)}\n\`\`\``,
                         )
                         const win = window.open(url.href, "_blank")
                         if (win) win.opener = null
@@ -485,6 +487,13 @@ function CodeBlockActions(props: {
             ) : null}
         </div>
     )
+}
+
+function renderCodeBlockActions(slot: {
+    className?: string
+    children?: ReactNode
+}) {
+    return <CodeBlockActions {...slot} />
 }
 
 /**
@@ -501,9 +510,9 @@ function DocsCodeBlock({ children, ...props }: ComponentProps<"pre">) {
         /(?:^|\s)language-([a-z0-9][a-z0-9+#._-]{0,31})(?:\s|$)/
             .exec(props.className?.toLowerCase() ?? "")
             ?.at(1) ?? null
-    // biome-ignore lint/correctness/noComponentHookFactories: CodeBlock's Actions slot needs this block's code and language; pre-existing, it remounts only when the block re-renders.
-    const Actions = (slot: { className?: string; children?: ReactNode }) => (
-        <CodeBlockActions {...slot} code={children} language={language} />
+    const meta = useMemo(
+        () => ({ code: children, language }),
+        [children, language],
     )
     const hooked = {
         ...props,
@@ -512,9 +521,11 @@ function DocsCodeBlock({ children, ...props }: ComponentProps<"pre">) {
     }
     if (!("data-expandable" in props))
         return (
-            <CodeBlock {...hooked} Actions={Actions}>
-                <Pre>{children}</Pre>
-            </CodeBlock>
+            <CodeBlockMetaContext value={meta}>
+                <CodeBlock {...hooked} Actions={renderCodeBlockActions}>
+                    <Pre>{children}</Pre>
+                </CodeBlock>
+            </CodeBlockMetaContext>
         )
     const code = isValidElement<{ children?: ReactNode }>(children)
         ? children
@@ -527,22 +538,24 @@ function DocsCodeBlock({ children, ...props }: ComponentProps<"pre">) {
           ).length
         : 0
     return (
-        <CodeBlock
-            {...hooked}
-            Actions={Actions}
-            viewportProps={{
-                className: expanded ? "max-h-none" : "max-h-80",
-            }}
-        >
-            <Pre>{children}</Pre>
-            <button
-                type="button"
-                onClick={() => setExpanded((value) => !value)}
-                className="-mb-3.5 sticky inset-x-0 bottom-0 w-full border-t bg-fd-card py-2 font-sans text-fd-muted-foreground text-xs transition-colors hover:text-fd-accent-foreground"
+        <CodeBlockMetaContext value={meta}>
+            <CodeBlock
+                {...hooked}
+                Actions={renderCodeBlockActions}
+                viewportProps={{
+                    className: expanded ? "max-h-none" : "max-h-80",
+                }}
             >
-                {expanded ? "Collapse" : `Show all ${lineCount} lines`}
-            </button>
-        </CodeBlock>
+                <Pre>{children}</Pre>
+                <button
+                    type="button"
+                    onClick={() => setExpanded((value) => !value)}
+                    className="-mb-3.5 sticky inset-x-0 bottom-0 w-full border-t bg-fd-card py-2 font-sans text-fd-muted-foreground text-xs transition-colors hover:text-fd-accent-foreground"
+                >
+                    {expanded ? "Collapse" : `Show all ${lineCount} lines`}
+                </button>
+            </CodeBlock>
+        </CodeBlockMetaContext>
     )
 }
 

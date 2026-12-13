@@ -15,6 +15,7 @@ import {
     useEffect,
     useMemo,
     useRef,
+    useState,
 } from "react"
 import {
     array,
@@ -60,6 +61,7 @@ function TryIt(props: {
     const strings = useChromeStrings()
     const host = useRef<HTMLDivElement>(null)
     const ownTrigger = useRef<HTMLButtonElement>(null)
+    const [ownOpen, setOwnOpen] = useState(false)
     // Only the operation named in the endpoint bar follows the bar; any
     // other operation on a composed page gets its own rail trigger.
     const barControlled =
@@ -68,9 +70,9 @@ function TryIt(props: {
         shared.endpoint.path === props.endpoint.path &&
         shared.endpoint.method.toLowerCase() ===
             props.endpoint.method.toLowerCase()
-    const open = barControlled ? shared.open : false
-    const setSharedOpen = barControlled ? shared.setOpen : null
-    // fumadocs-openapi 12.3's playground slot is its own console: an
+    const open = barControlled ? shared.open : ownOpen
+    const setOpen = barControlled ? shared.setOpen : setOwnOpen
+    // Fumadocs' playground slot is its own console: an
     // endpoint bar whose "Try in Playground" trigger opens a modal holding
     // the request form, Send and the response. The page already shows that
     // bar under the H1 (routes/$.tsx), so the slot renders hidden and the
@@ -78,21 +80,28 @@ function TryIt(props: {
     // click to the form, never a modal inside a modal. Its open state is
     // internal, so the trigger's aria-expanded is the only signal of it.
     useEffect(() => {
-        const trigger = host.current?.querySelector<HTMLButtonElement>(
-            'button[aria-haspopup="dialog"]',
-        )
-        if (!trigger) return
-        if (open && trigger.getAttribute("aria-expanded") !== "true")
-            trigger.click()
-        const observer = new MutationObserver(() => {
+        const container = host.current
+        if (!container) return
+        let previousTrigger: HTMLButtonElement | null = null
+        let wasExpanded = false
+        const syncTrigger = () => {
+            const trigger = container.querySelector<HTMLButtonElement>(
+                'button[aria-haspopup="dialog"]',
+            )
+            if (!trigger) return
             const expanded = trigger.getAttribute("aria-expanded") === "true"
+            const mounted = trigger !== previousTrigger
+            const closed = !mounted && wasExpanded && !expanded
+            previousTrigger = trigger
+            wasExpanded = expanded
             const popup = document.getElementById(
                 trigger.getAttribute("aria-controls") ?? "",
             )
             // Stable hook for the open console (tests, CSS).
             popup?.setAttribute("data-api-playground", "")
-            if (expanded) return
-            setSharedOpen?.(false)
+            if (mounted && open && !expanded) trigger.click()
+            if (!closed) return
+            setOpen(false)
             // The hidden trigger cannot take focus back: return it to the
             // visible button that opened the console.
             const opener = barControlled
@@ -100,13 +109,18 @@ function TryIt(props: {
                 : ownTrigger.current
             if (opener && !opener.contains(document.activeElement))
                 opener.focus()
-        })
-        observer.observe(trigger, {
+        }
+        // Fumadocs lazy-loads the trigger inside the playground slot.
+        const observer = new MutationObserver(syncTrigger)
+        observer.observe(container, {
+            childList: true,
+            subtree: true,
             attributes: true,
-            attributeFilter: ["aria-expanded"],
+            attributeFilter: ["aria-expanded", "aria-controls"],
         })
+        syncTrigger()
         return () => observer.disconnect()
-    }, [open, setSharedOpen, barControlled])
+    }, [open, setOpen, barControlled])
     return (
         <>
             {barControlled ? null : (
@@ -114,13 +128,8 @@ function TryIt(props: {
                     ref={ownTrigger}
                     type="button"
                     aria-haspopup="dialog"
-                    onClick={() =>
-                        host.current
-                            ?.querySelector<HTMLButtonElement>(
-                                'button[aria-haspopup="dialog"]',
-                            )
-                            ?.click()
-                    }
+                    aria-expanded={open}
+                    onClick={() => setOpen(true)}
                     className="inline-flex h-8 w-fit items-center gap-1.5 rounded-lg bg-fd-primary/10 px-3 font-medium text-fd-primary text-sm transition-colors hover:bg-fd-primary/20"
                 >
                     {strings.tryIt}
@@ -178,6 +187,46 @@ function ExpandAllSections(props: { children: ReactNode }) {
     return <div ref={rootRef}>{props.children}</div>
 }
 
+// Outline depth: ingest hides the operation title, so the page's H1 is the
+// only heading above fumadocs-openapi's sections — Authorization/Parameters/
+// Body/Responses stay H2 (ruled section headings, api-console CSS), and nested
+// schema headings follow one level down.
+function ApiConsoleHeading({
+    depth,
+    ...heading
+}: ComponentProps<"h1"> & { id: string; depth: number }) {
+    const as =
+        depth <= 2 ? "h2" : depth === 3 ? "h3" : depth === 4 ? "h4" : "h5"
+    return <Heading as={as} {...heading} />
+}
+
+// Example rail: the request sample in one card whose header carries the
+// variant selector, the response sample in a second card — fumadocs stacks
+// bare tab groups.
+function renderApiExampleLayout(slots: {
+    selector: ReactNode
+    usageTabs: ReactNode
+    responseTabs: ReactNode
+}) {
+    return (
+        <div className="api-example-rail flex flex-col gap-4">
+            <div className="api-example-card overflow-hidden rounded-xl border bg-fd-card">
+                {slots.selector ? (
+                    <div className="flex items-center justify-end gap-2 border-b px-3 py-2">
+                        {slots.selector}
+                    </div>
+                ) : null}
+                {slots.usageTabs}
+            </div>
+            {slots.responseTabs ? (
+                <div className="api-example-card overflow-hidden rounded-xl border bg-fd-card">
+                    {slots.responseTabs}
+                </div>
+            ) : null}
+        </div>
+    )
+}
+
 export function consoleOptions(
     console: ApiConsoleConfig,
     /** No proxy configured — playground requests go browser-direct. */
@@ -215,52 +264,10 @@ export function consoleOptions(
         },
         ...(codeUsages ? { codeUsages } : {}),
         components: {
-            // Outline depth: ingest hides the operation title, so the
-            // page's H1 is the only heading above fumadocs-openapi's
-            // sections — Authorization/Parameters/Body/Responses stay H2
-            // (ruled section headings, api-console CSS), and
-            // nested schema headings follow one level down.
-            // biome-ignore lint/correctness/noComponentHookFactories: the page memoizes these options per console config, so Heading keeps its identity across renders.
-            Heading: ({
-                depth,
-                ...heading
-            }: ComponentProps<"h1"> & { id: string; depth: number }) => {
-                const as =
-                    depth <= 2
-                        ? "h2"
-                        : depth === 3
-                          ? "h3"
-                          : depth === 4
-                            ? "h4"
-                            : "h5"
-                return <Heading as={as} {...heading} />
-            },
+            Heading: ApiConsoleHeading,
         },
         content: {
-            // Example rail: the request sample in one card whose
-            // header carries the variant selector, the response sample in a
-            // second card — fumadocs stacks bare tab groups.
-            renderAPIExampleLayout: (slots: {
-                selector: ReactNode
-                usageTabs: ReactNode
-                responseTabs: ReactNode
-            }) => (
-                <div className="api-example-rail flex flex-col gap-4">
-                    <div className="api-example-card overflow-hidden rounded-xl border bg-fd-card">
-                        {slots.selector ? (
-                            <div className="flex items-center justify-end gap-2 border-b px-3 py-2">
-                                {slots.selector}
-                            </div>
-                        ) : null}
-                        {slots.usageTabs}
-                    </div>
-                    {slots.responseTabs ? (
-                        <div className="api-example-card overflow-hidden rounded-xl border bg-fd-card">
-                            {slots.responseTabs}
-                        </div>
-                    ) : null}
-                </div>
-            ),
+            renderAPIExampleLayout: renderApiExampleLayout,
             renderOperationLayout: (
                 slots: {
                     header: ReactNode

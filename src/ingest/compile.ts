@@ -3,6 +3,7 @@ import { createRequire } from "node:module"
 import { dirname, posix } from "node:path"
 import { createCompiler } from "@fumadocs/mdx-remote"
 import {
+    type RehypeCodeOptions,
     type RemarkHeadingOptions,
     rehypeCodeDefaultOptions,
     remarkMdxMermaid,
@@ -665,6 +666,552 @@ function remarkRewriteAssetReferences(input: {
             }
         })
     }
+}
+
+// Derive source-to-served stems with partitionVersions' locale/version
+// rules. Membership uses served paths; relative targets resolve through
+// authored paths, so rebased links match persisted routes.
+function deriveServedStems(input: {
+    parsedConfig: ReturnType<typeof parseDocsConfig>
+    pageFiles: ReadonlyArray<Extract<DocsSnapshotFile, { kind: "text" }>>
+    metas: CompiledDocsMeta[]
+    explicitReferences: ReadonlySet<string>
+}): Map<string, string> {
+    const { parsedConfig, pageFiles, metas, explicitReferences } = input
+    const navigation =
+        parsedConfig.navSource === "config"
+            ? (parsedConfig.config?.navigation ?? null)
+            : null
+    const localeModels = navigation ? enumerateLocales(navigation) : []
+    const defaultModel =
+        localeModels.find((model) => model.default) ?? localeModels[0] ?? null
+    // Mirrors servableLocaleRuns below: non-default locales with a real
+    // directory and a URL-safe tag own the pages under their directory.
+    const servableModels = localeModels.filter(
+        (model) =>
+            model !== defaultModel &&
+            model.locale !== null &&
+            model.directory !== "" &&
+            docsLocaleTagSchema.safeParse(model.locale).success,
+    )
+    // FIRST matching servable locale owns a page — the same rule the
+    // real partition applies via ownerOf(...).find(...), so overlapping
+    // locale directories can never double-assign a stem here.
+    const localeOwnerOf = (stem: string) =>
+        servableModels.find(
+            (model) =>
+                stem === model.directory ||
+                stem.startsWith(`${model.directory}/`),
+        ) ?? null
+    const scopes = [
+        {
+            model: defaultModel,
+            files: pageFiles.filter(
+                (file) =>
+                    localeOwnerOf(file.path.replace(/\.(mdx|md)$/i, "")) ===
+                    null,
+            ),
+            // A default locale rooted in its own directory still serves
+            // UNPREFIXED (strip the directory, no label) — mirrors the
+            // default partition below.
+            locale:
+                defaultModel && defaultModel.directory !== ""
+                    ? { label: null, directory: defaultModel.directory }
+                    : null,
+        },
+        ...servableModels.map((model) => ({
+            model,
+            files: pageFiles.filter(
+                (file) =>
+                    localeOwnerOf(file.path.replace(/\.(mdx|md)$/i, "")) ===
+                    model,
+            ),
+            locale: { label: model.locale, directory: model.directory },
+        })),
+    ]
+    const explicitReferenceList = [...explicitReferences]
+    const map = new Map<string, string>()
+    for (const scope of scopes) {
+        // Version discovery under the scope's own resolved navigation —
+        // the same config shape each partitionVersions call sees.
+        const scopeNavigation =
+            scope.model?.navigation ?? parsedConfig.config?.navigation ?? null
+        const partitionRoots = partitionRootsFor(
+            discoverVersions({
+                pages: scope.files,
+                metas,
+                config: parsedConfig.config
+                    ? {
+                          ...parsedConfig.config,
+                          ...(scopeNavigation
+                              ? {
+                                    __resolvedNav:
+                                        resolveNavigationModel(scopeNavigation),
+                                }
+                              : {}),
+                      }
+                    : null,
+                diagnostics: [],
+            }).roots,
+            scope.locale,
+        )
+        for (const file of scope.files) {
+            const stem = file.path.replace(/\.(mdx|md)$/i, "")
+            const rebased = partitionRebase(
+                file.path,
+                partitionRoots,
+                scope.locale,
+            )
+            if (rebased) {
+                map.set(stem, rebased.slugs.join("/"))
+                continue
+            }
+            const explicitlyAuthored = explicitReferenceList.some(
+                (reference) =>
+                    stem === reference || stem.startsWith(`${reference}/`),
+            )
+            map.set(stem, pathToSlugs(file.path, explicitlyAuthored).join("/"))
+        }
+        // Version homes synthesized later (landingTargets) must resolve
+        // too: "." / "./index" from inside a version tree addresses the
+        // generated landing even without an authored index.mdx. Authored
+        // indexes already claimed their stem above and win.
+        for (const root of partitionRoots) {
+            const syntheticStem = root.directory
+                ? `${root.directory}/index`
+                : "index"
+            if (map.has(syntheticStem)) continue
+            const rebased = partitionRebase(
+                `${syntheticStem}.mdx`,
+                partitionRoots,
+                scope.locale,
+            )
+            if (rebased) map.set(syntheticStem, rebased.slugs.join("/"))
+        }
+        // Locale-root landings: a version whose directory IS the locale
+        // directory normalizes to "" and never appears in partitionRoots
+        // — its synthesized home still needs a map
+        // entry so "./index" inside the locale resolves. Same for the
+        // scope's own root index.
+        if (scope.locale) {
+            const localeIndexStem = `${scope.locale.directory}/index`
+            if (!map.has(localeIndexStem)) {
+                const rebased = partitionRebase(
+                    `${localeIndexStem}.mdx`,
+                    partitionRoots,
+                    scope.locale,
+                )
+                map.set(
+                    localeIndexStem,
+                    rebased
+                        ? rebased.slugs.join("/")
+                        : (scope.locale.label ?? ""),
+                )
+            }
+        }
+    }
+    // The repository-root landing is synthesized (or redirected) when no
+    // index.mdx is authored — "../index" chains must still resolve to /.
+    if (!map.has("index")) map.set("index", "")
+    return map
+}
+
+// Typography: prose "->" renders as "→". Text nodes only — code fences and
+// inline code are other node types.
+function transformArrowTypography(tree: Root) {
+    visit(tree, "text", (node) => {
+        if (node.value.includes("->"))
+            node.value = node.value.replaceAll("->", "→")
+    })
+}
+
+function remarkArrowTypography() {
+    return transformArrowTypography
+}
+
+const PLAIN_FENCE_LANGUAGE_PATTERN = /^(?:te?xt|plaintext|plain)$/i
+
+// fallbackLanguage silently downgrades unknown fence langs to plaintext —
+// surface which fences that hit so mis-typed languages are findable.
+function remarkWarnUnknownFenceLanguages(input: {
+    path: string
+    bundledLanguages: Readonly<Record<string, unknown>>
+    customLanguageNames: ReadonlySet<string>
+    diagnostics: Diagnostic[]
+}) {
+    return () => (tree: Root) => {
+        visit(tree, "code", (node) => {
+            if (
+                !node.lang ||
+                node.lang in input.bundledLanguages ||
+                input.customLanguageNames.has(node.lang) ||
+                PLAIN_FENCE_LANGUAGE_PATTERN.test(node.lang)
+            )
+                return
+            input.diagnostics.push({
+                code: "field_invalid",
+                severity: "info",
+                message: `Unknown code fence language "${node.lang}" was highlighted as plain text.`,
+                path: input.path,
+            })
+        })
+    }
+}
+
+function remarkInlineLegacySnippets(input: {
+    path: string
+    snippetTrees: ReadonlyMap<string, Root>
+    violations: DocsViolation[]
+}) {
+    return () => (tree: Root) => {
+        visit(tree, (node, index, parent) => {
+            if (
+                (node.type !== "mdxJsxFlowElement" &&
+                    node.type !== "mdxJsxTextElement") ||
+                node.name !== "Snippet"
+            )
+                return
+            const fileAttribute = node.attributes.find(
+                (attribute) =>
+                    attribute.type === "mdxJsxAttribute" &&
+                    attribute.name === "file" &&
+                    typeof attribute.value === "string",
+            )
+            const requested =
+                fileAttribute?.type === "mdxJsxAttribute" &&
+                typeof fileAttribute.value === "string"
+                    ? fileAttribute.value
+                    : null
+            if (!requested) {
+                input.violations.push({
+                    path: input.path,
+                    message: '<Snippet> requires a literal "file" attribute',
+                    line: node.position?.start.line,
+                })
+                return
+            }
+            const normalized = requested
+                .replaceAll("\\", "/")
+                .replace(/^\//, "")
+            if (normalized.split("/").includes("..")) {
+                input.violations.push({
+                    path: input.path,
+                    message: `snippet path may not traverse directories: ${requested}`,
+                    line: node.position?.start.line,
+                })
+                return
+            }
+            const base = normalized.startsWith("snippets/")
+                ? normalized
+                : `snippets/${normalized}`
+            const candidates = /\.(mdx|md)$/i.test(base)
+                ? [base]
+                : [`${base}.mdx`, `${base}.md`]
+            const snippetPath = candidates.find((candidate) =>
+                input.snippetTrees.has(candidate),
+            )
+            const snippet = snippetPath
+                ? input.snippetTrees.get(snippetPath)
+                : undefined
+            if (!snippet) {
+                input.violations.push({
+                    path: input.path,
+                    message: `missing snippet file: ${requested}`,
+                    line: node.position?.start.line,
+                })
+                return
+            }
+            if (
+                typeof index === "number" &&
+                parent &&
+                "children" in parent &&
+                Array.isArray(parent.children)
+            ) {
+                parent.children.splice(
+                    index,
+                    1,
+                    ...structuredClone(snippet.children),
+                )
+            }
+        })
+    }
+}
+
+// The human rendition (docs_page.source): the page as MDX once snippets,
+// snippet props, page constants and docs variables are resolved and
+// links/assets rebased — before any UI-shaping transform. The PDF export reads
+// it, since snippet bodies do not exist at serve time. Stringified with the
+// processor's own syntax extensions (MDX, GFM, math); a node they cannot print
+// keeps the authored source instead.
+function remarkCaptureHumanSource(input: {
+    path: string
+    diagnostics: Diagnostic[]
+    onCapture: (source: string | null) => void
+}) {
+    return function captureHumanSource(
+        this: ThisParameterType<Plugin<[], Root>>,
+    ) {
+        const extensions = this.data("toMarkdownExtensions") ?? []
+        return (tree: Root) => {
+            const copy = structuredClone(tree)
+            copy.children = copy.children.filter((node) => node.type !== "yaml")
+            // A flow element holding bare phrasing (`<Check>Run `x` now.</Check>`)
+            // would print each inline node as its own block; wrap the run in one
+            // paragraph.
+            visit(copy, "mdxJsxFlowElement", (node) => {
+                if (
+                    node.children.length > 0 &&
+                    node.children.every((child) => phrasing(child))
+                )
+                    node.children = [
+                        {
+                            type: "paragraph",
+                            children: node.children.filter((child) =>
+                                phrasing(child),
+                            ),
+                        },
+                    ]
+            })
+            try {
+                input.onCapture(toMarkdown(copy, { extensions }))
+            } catch {
+                // The authored source is stored instead; the PDF prints it as
+                // written (variables and snippets unresolved), so say so.
+                input.onCapture(null)
+                input.diagnostics.push({
+                    code: "content_suspect",
+                    severity: "warn",
+                    message:
+                        "The PDF export uses the authored source for this page: snippets and docs variables print unresolved.",
+                    path: input.path,
+                })
+            }
+        }
+    }
+}
+
+// Comment-only expressions (`{/* vale off */}`) render nothing: drop them so
+// neither the agent markdown nor the stored HAST carries them (and SSR
+// classification never trips on them). Runs after snippet inlining so
+// transcluded comments vanish too.
+function transformStripEmptyExpressions(tree: Root) {
+    visit(tree, (node, index, parent) => {
+        if (
+            (node.type !== "mdxFlowExpression" &&
+                node.type !== "mdxTextExpression") ||
+            !parent ||
+            typeof index !== "number"
+        )
+            return
+        const estree = node.data?.estree
+        if (!estree || estree.body.length > 0) return
+        parent.children.splice(index, 1)
+        return index
+    })
+}
+
+function remarkStripEmptyExpressions() {
+    return transformStripEmptyExpressions
+}
+
+const AGENT_VISIBILITY_SCHEMA = z.union([
+    z.literal("children-only"),
+    z.object({ text: z.string() }),
+])
+
+const MDX_JSX_HANDLERS = mdxJsxToMarkdown().handlers
+
+function emptyMdxjsEsmHandle() {
+    return ""
+}
+
+// Serialise with the raw mdx-jsx handler: the fumadocs default drops boolean
+// attributes (`value: null`), so ParamField `required` / `deprecated`
+// vanished. Everything else mirrors that default: spreads drop, expression
+// values print as their source text.
+function serializeAgentMdxJsx(
+    element: Extract<
+        Nodes,
+        { type: "mdxJsxFlowElement" | "mdxJsxTextElement" }
+    >,
+    parent: Parents | undefined,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+) {
+    const attributes: MdxJsxTextElement["attributes"] = []
+    for (const attribute of element.attributes) {
+        if (attribute.type === "mdxJsxExpressionAttribute") continue
+        if (attribute.value === null || attribute.value === undefined) {
+            attributes.push(attribute)
+            continue
+        }
+        const value =
+            typeof attribute.value === "string"
+                ? attribute.value
+                : attribute.value.value
+        if (value)
+            attributes.push({
+                type: "mdxJsxAttribute",
+                name: attribute.name,
+                value,
+            })
+    }
+    return element.type === "mdxJsxFlowElement"
+        ? MDX_JSX_HANDLERS?.mdxJsxFlowElement?.(
+              { ...element, attributes },
+              parent,
+              state,
+              info,
+          )
+        : MDX_JSX_HANDLERS?.mdxJsxTextElement?.(
+              { ...element, attributes },
+              parent,
+              state,
+              info,
+          )
+}
+
+function stringifyAgentMdxJsx(
+    node: Nodes,
+    parent: Parents | undefined,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+): string {
+    if (node.type !== "mdxJsxFlowElement" && node.type !== "mdxJsxTextElement")
+        return ""
+    // Visibility directives (remarkAgentBlocks tags <Human>/<Agent>/<Visibility>
+    // with _stringify) belong to fumadocs' default handling: drop or unwrap.
+    // Rebuilding them below would lose the tag and leak human-only text to
+    // agents.
+    const visibility = AGENT_VISIBILITY_SCHEMA.safeParse(
+        node.data ? Reflect.get(node.data, "_stringify") : undefined,
+    )
+    if (visibility.success) {
+        if (typeof visibility.data === "object") return visibility.data.text
+        return node.type === "mdxJsxFlowElement"
+            ? state.containerFlow(node, info)
+            : state.containerPhrasing(node, info)
+    }
+    if (node.type === "mdxJsxTextElement")
+        return serializeAgentMdxJsx(node, parent, state, info) ?? ""
+    if (node.name === "ViewGroup" || node.name === "View")
+        return state.containerFlow(node, info)
+    // remarkCodeTab's generated tab shell is UI chrome: emit only the fences,
+    // carrying the tab label back as a `title=` (remarkCodeGroupTabs moved it
+    // to `tab=`, which remarkCodeTab consumed) so ```bash title="curl"```
+    // reads like the source and the rest of the meta (icon=, {1,3}) follows
+    // untouched.
+    if (node.name === "CodeBlockTabs") {
+        const fences: RootContent[] = []
+        for (const tab of node.children) {
+            if (tab.type !== "mdxJsxFlowElement" || tab.name !== "CodeBlockTab")
+                continue
+            const valueAttribute = tab.attributes.find(
+                (attribute) =>
+                    attribute.type === "mdxJsxAttribute" &&
+                    attribute.name === "value",
+            )
+            const title =
+                valueAttribute?.type === "mdxJsxAttribute" &&
+                typeof valueAttribute.value === "string"
+                    ? valueAttribute.value
+                    : null
+            for (const child of tab.children) {
+                if (child.type !== "code" || title === null) {
+                    fences.push(child)
+                    continue
+                }
+                fences.push({
+                    ...child,
+                    meta: [
+                        `title="${title.replaceAll('"', "")}"`,
+                        child.meta?.trim() ?? "",
+                    ]
+                        .filter(Boolean)
+                        .join(" "),
+                })
+            }
+        }
+        return state.containerFlow({ type: "root", children: fences }, info)
+    }
+    // A flow element holding only inline content (<Tip>verify with `bun
+    // --version`.</Tip>) is serialised as a text element: one line, no
+    // blank-line-separated fragments. A single paragraph child is unwrapped
+    // the same way.
+    const [only] = node.children
+    const inline =
+        node.children.length === 1 && only?.type === "paragraph"
+            ? only.children
+            : node.children.every((child) => phrasing(child))
+              ? node.children.filter((child) => phrasing(child))
+              : null
+    if (inline === null || inline.length === 0)
+        return serializeAgentMdxJsx(node, parent, state, info) ?? ""
+    return (
+        serializeAgentMdxJsx(
+            {
+                type: "mdxJsxTextElement",
+                name: node.name,
+                attributes: node.attributes,
+                children: inline,
+            },
+            parent,
+            state,
+            info,
+        ) ?? ""
+    )
+}
+
+// Fumadocs 16.17 stringifies authored source. Replace that source with the
+// fully transformed agent tree so snippets, variables and synthetic UI nodes
+// keep their ingest semantics.
+function remarkAgentSource(this: ThisParameterType<Plugin<[], Root>>) {
+    const extensions = this.data("toMarkdownExtensions") ?? []
+    const transform: ReturnType<Plugin<[], Root>> = (tree, file) => {
+        replaceSource(
+            file,
+            tree,
+            toMarkdown(tree, {
+                extensions,
+                handlers: {
+                    mdxJsxFlowElement: stringifyAgentMdxJsx,
+                    mdxJsxTextElement: stringifyAgentMdxJsx,
+                    mdxjsEsm: emptyMdxjsEsmHandle,
+                },
+            }),
+        )
+    }
+    return transform
+}
+
+// Compiled JS only (the hast above is already captured): MDX resolves markdown
+// elements through the component map but emits authored lowercase JSX as bare
+// intrinsics, which would skip what the stored-hast path applies (HastBody
+// maps every element): the iframe sandbox, image zoom and loading hints, video
+// playback defaults, and the link href guard. Pipeline-internal names route
+// them through the same components; authors cannot write those names
+// themselves.
+const PIPELINE_JSX_NAMES: Readonly<Record<string, string>> = {
+    iframe: "SandboxedIframe",
+    img: "ArticleImage",
+    video: "DocsVideo",
+    a: "SafeLink",
+}
+
+function transformRenameIntrinsicJsx(tree: HastRoot) {
+    visit(tree, (node) => {
+        if (
+            (node.type === "mdxJsxFlowElement" ||
+                node.type === "mdxJsxTextElement") &&
+            node.name &&
+            Object.hasOwn(PIPELINE_JSX_NAMES, node.name)
+        )
+            node.name = PIPELINE_JSX_NAMES[node.name] ?? node.name
+    })
+}
+
+function rehypeRenameIntrinsicJsx() {
+    return transformRenameIntrinsicJsx
 }
 
 /** Split top-level Panel and request/response examples into the desktop TOC
@@ -1412,155 +1959,12 @@ export async function compileDocs(
         )
     })
 
-    // Derive source-to-served stems with partitionVersions' locale/version
-    // rules. Membership uses served paths; relative targets resolve through
-    // authored paths, so rebased links match persisted routes.
-    const servedStemBySourceStem = (() => {
-        const navigation =
-            parsedConfig.navSource === "config"
-                ? (parsedConfig.config?.navigation ?? null)
-                : null
-        const localeModels = navigation ? enumerateLocales(navigation) : []
-        const defaultModel =
-            localeModels.find((model) => model.default) ??
-            localeModels[0] ??
-            null
-        // Mirrors servableLocaleRuns below: non-default locales with a real
-        // directory and a URL-safe tag own the pages under their directory.
-        const servableModels = localeModels.filter(
-            (model) =>
-                model !== defaultModel &&
-                model.locale !== null &&
-                model.directory !== "" &&
-                docsLocaleTagSchema.safeParse(model.locale).success,
-        )
-        // FIRST matching servable locale owns a page — the same rule the
-        // real partition applies via ownerOf(...).find(...), so overlapping
-        // locale directories can never double-assign a stem here.
-        const localeOwnerOf = (stem: string) =>
-            servableModels.find(
-                (model) =>
-                    stem === model.directory ||
-                    stem.startsWith(`${model.directory}/`),
-            ) ?? null
-        const scopes = [
-            {
-                model: defaultModel,
-                files: pageFiles.filter(
-                    (file) =>
-                        localeOwnerOf(file.path.replace(/\.(mdx|md)$/i, "")) ===
-                        null,
-                ),
-                // A default locale rooted in its own directory still serves
-                // UNPREFIXED (strip the directory, no label) — mirrors the
-                // default partition below.
-                locale:
-                    defaultModel && defaultModel.directory !== ""
-                        ? { label: null, directory: defaultModel.directory }
-                        : null,
-            },
-            ...servableModels.map((model) => ({
-                model,
-                files: pageFiles.filter(
-                    (file) =>
-                        localeOwnerOf(file.path.replace(/\.(mdx|md)$/i, "")) ===
-                        model,
-                ),
-                locale: { label: model.locale, directory: model.directory },
-            })),
-        ]
-        const map = new Map<string, string>()
-        for (const scope of scopes) {
-            // Version discovery under the scope's own resolved navigation —
-            // the same config shape each partitionVersions call sees.
-            const scopeNavigation =
-                scope.model?.navigation ??
-                parsedConfig.config?.navigation ??
-                null
-            const partitionRoots = partitionRootsFor(
-                discoverVersions({
-                    pages: scope.files,
-                    metas,
-                    config: parsedConfig.config
-                        ? {
-                              ...parsedConfig.config,
-                              ...(scopeNavigation
-                                  ? {
-                                        __resolvedNav:
-                                            resolveNavigationModel(
-                                                scopeNavigation,
-                                            ),
-                                    }
-                                  : {}),
-                          }
-                        : null,
-                    diagnostics: [],
-                }).roots,
-                scope.locale,
-            )
-            for (const file of scope.files) {
-                const stem = file.path.replace(/\.(mdx|md)$/i, "")
-                const rebased = partitionRebase(
-                    file.path,
-                    partitionRoots,
-                    scope.locale,
-                )
-                if (rebased) {
-                    map.set(stem, rebased.slugs.join("/"))
-                    continue
-                }
-                const explicitlyAuthored = [...explicitReferences].some(
-                    (reference) =>
-                        stem === reference || stem.startsWith(`${reference}/`),
-                )
-                map.set(
-                    stem,
-                    pathToSlugs(file.path, explicitlyAuthored).join("/"),
-                )
-            }
-            // Version homes synthesized later (landingTargets) must resolve
-            // too: "." / "./index" from inside a version tree addresses the
-            // generated landing even without an authored index.mdx. Authored
-            // indexes already claimed their stem above and win.
-            for (const root of partitionRoots) {
-                const syntheticStem = root.directory
-                    ? `${root.directory}/index`
-                    : "index"
-                if (map.has(syntheticStem)) continue
-                const rebased = partitionRebase(
-                    `${syntheticStem}.mdx`,
-                    partitionRoots,
-                    scope.locale,
-                )
-                if (rebased) map.set(syntheticStem, rebased.slugs.join("/"))
-            }
-            // Locale-root landings: a version whose directory IS the locale
-            // directory normalizes to "" and never appears in partitionRoots
-            // — its synthesized home still needs a map
-            // entry so "./index" inside the locale resolves. Same for the
-            // scope's own root index.
-            if (scope.locale) {
-                const localeIndexStem = `${scope.locale.directory}/index`
-                if (!map.has(localeIndexStem)) {
-                    const rebased = partitionRebase(
-                        `${localeIndexStem}.mdx`,
-                        partitionRoots,
-                        scope.locale,
-                    )
-                    map.set(
-                        localeIndexStem,
-                        rebased
-                            ? rebased.slugs.join("/")
-                            : (scope.locale.label ?? ""),
-                    )
-                }
-            }
-        }
-        // The repository-root landing is synthesized (or redirected) when no
-        // index.mdx is authored — "../index" chains must still resolve to /.
-        if (!map.has("index")) map.set("index", "")
-        return map
-    })()
+    const servedStemBySourceStem = deriveServedStems({
+        parsedConfig,
+        pageFiles,
+        metas,
+        explicitReferences,
+    })
     const knownStems = new Set(servedStemBySourceStem.values())
 
     // Tenant shiki themes (styling.codeblocks.theme, ) bake into
@@ -1683,7 +2087,7 @@ export async function compileDocs(
         customLanguages.map((grammar) => grammar.name),
     )
 
-    // Shared shiki transformer list for both compiler sites.
+    // Shared shiki transformer list and rehypeCode options for both compiler sites.
     const codeTransformers = [
         ...(rehypeCodeDefaultOptions.transformers ?? []),
         transformerAuthoredIcon({ assetHashes }),
@@ -1693,6 +2097,25 @@ export async function compileDocs(
         transformerWrapCode(),
         transformerLineNumbers(),
     ]
+    const rehypeCodeOptions = {
+        ...rehypeCodeDefaultOptions,
+        // Keep highlighted lines in the stored tree so the renderer can
+        // apply wrapping, line numbers and terminal prompts to each line.
+        tokens: "jsx",
+        // Oniguruma (WASM), not fumadocs' default "js" engine: the JS regex
+        // engine fragments trailing `//` comments into stray tokens, which
+        // corrupts their colors AND breaks the notation transformers on
+        // trailing `// [!code ++]` annotations (consumed without marking the
+        // line). Ingest is server-side, so the WASM engine's weight doesn't
+        // matter here.
+        engine: "oniguruma",
+        themes: codeThemes ?? MINTLIFY_CODE_THEMES,
+        // Unknown fence languages fall back to plaintext instead of failing
+        // the build.
+        fallbackLanguage: "plaintext",
+        ...(customLanguages.length > 0 ? { langs: customLanguages } : {}),
+        transformers: codeTransformers,
+    } satisfies RehypeCodeOptions
 
     // ── Config markdown surfaces (banner.content, errors.404.description) ──
     // Compiled ONCE at ingest through the same chain as page content and
@@ -1708,16 +2131,7 @@ export async function compileDocs(
         const compiler = createCompiler({
             remarkImageOptions: false,
             remarkHeadingOptions: HEADING_OPTIONS,
-            rehypeCodeOptions: {
-                ...rehypeCodeDefaultOptions,
-                engine: "oniguruma",
-                themes: codeThemes ?? MINTLIFY_CODE_THEMES,
-                fallbackLanguage: "plaintext",
-                ...(customLanguages.length > 0
-                    ? { langs: customLanguages }
-                    : {}),
-                transformers: codeTransformers,
-            },
+            rehypeCodeOptions,
             remarkPlugins: () => [
                 // styling.latex covers every compiled markdown surface —
                 // banner/404 math must render like page math does.
@@ -1875,24 +2289,7 @@ export async function compileDocs(
         const compiler = createCompiler({
             remarkImageOptions: false,
             remarkHeadingOptions: HEADING_OPTIONS,
-            rehypeCodeOptions: {
-                ...rehypeCodeDefaultOptions,
-                // Oniguruma (WASM), not fumadocs' default "js" engine: the JS
-                // regex engine fragments trailing `//` comments into stray
-                // tokens, which corrupts their colors AND breaks the notation
-                // transformers on trailing `// [!code ++]` annotations
-                // (consumed without marking the line). Ingest is server-side,
-                // so the WASM engine's weight doesn't matter here.
-                engine: "oniguruma",
-                themes: codeThemes ?? MINTLIFY_CODE_THEMES,
-                // Unknown fence languages fall back to plaintext instead
-                // of failing the build.
-                fallbackLanguage: "plaintext",
-                ...(customLanguages.length > 0
-                    ? { langs: customLanguages }
-                    : {}),
-                transformers: codeTransformers,
-            },
+            rehypeCodeOptions,
             remarkPlugins: () => [
                 ...(latexEnabled ? [remarkMath] : []),
                 remarkRewriteAssetReferences({
@@ -2213,24 +2610,7 @@ export async function compileDocs(
         const compiler = createCompiler({
             remarkImageOptions: false,
             remarkHeadingOptions: HEADING_OPTIONS,
-            rehypeCodeOptions: {
-                ...rehypeCodeDefaultOptions,
-                // Oniguruma (WASM), not fumadocs' default "js" engine: the JS
-                // regex engine fragments trailing `//` comments into stray
-                // tokens, which corrupts their colors AND breaks the notation
-                // transformers on trailing `// [!code ++]` annotations
-                // (consumed without marking the line). Ingest is server-side,
-                // so the WASM engine's weight doesn't matter here.
-                engine: "oniguruma",
-                themes: codeThemes ?? MINTLIFY_CODE_THEMES,
-                // Unknown fence languages fall back to plaintext instead
-                // of failing the build.
-                fallbackLanguage: "plaintext",
-                ...(customLanguages.length > 0
-                    ? { langs: customLanguages }
-                    : {}),
-                transformers: codeTransformers,
-            },
+            rehypeCodeOptions,
             remarkPlugins: (v) => [
                 ...(latexEnabled ? [remarkMath] : []),
                 remarkRewriteAssetReferences({
@@ -2281,163 +2661,31 @@ export async function compileDocs(
                     trailingSlash:
                         parsedConfig.config?.seo?.trailingSlash === true,
                 }),
-                // Typography: prose "->" renders as "→". Text nodes
-                // only — code fences and inline code are other node types.
-                () => (tree: Root) => {
-                    visit(tree, "text", (node) => {
-                        if (node.value.includes("->"))
-                            node.value = node.value.replaceAll("->", "→")
-                    })
-                },
-                // fallbackLanguage silently downgrades unknown fence langs to
-                // plaintext — surface which fences that
-                // hit so mis-typed languages are findable.
-                () => (tree: Root) => {
-                    visit(tree, "code", (node) => {
-                        if (
-                            !node.lang ||
-                            node.lang in bundledLanguages ||
-                            customLanguageNames.has(node.lang) ||
-                            /^(?:te?xt|plaintext|plain)$/i.test(node.lang)
-                        )
-                            return
-                        parsedConfig.diagnostics.push({
-                            code: "field_invalid",
-                            severity: "info",
-                            message: `Unknown code fence language "${node.lang}" was highlighted as plain text.`,
-                            path: file.path,
-                        })
-                    })
-                },
+                remarkArrowTypography,
+                remarkWarnUnknownFenceLanguages({
+                    path: file.path,
+                    bundledLanguages,
+                    customLanguageNames,
+                    diagnostics: parsedConfig.diagnostics,
+                }),
                 remarkDocsAllowList({
                     path: file.path,
                     violations,
                     diagnostics: parsedConfig.diagnostics,
                     moduleScopeNames,
                 }),
-                () => (tree: Root) => {
-                    visit(tree, (node, index, parent) => {
-                        if (
-                            (node.type !== "mdxJsxFlowElement" &&
-                                node.type !== "mdxJsxTextElement") ||
-                            node.name !== "Snippet"
-                        )
-                            return
-                        const fileAttribute = node.attributes.find(
-                            (attribute) =>
-                                attribute.type === "mdxJsxAttribute" &&
-                                attribute.name === "file" &&
-                                typeof attribute.value === "string",
-                        )
-                        const requested =
-                            fileAttribute?.type === "mdxJsxAttribute" &&
-                            typeof fileAttribute.value === "string"
-                                ? fileAttribute.value
-                                : null
-                        if (!requested) {
-                            violations.push({
-                                path: file.path,
-                                message:
-                                    '<Snippet> requires a literal "file" attribute',
-                                line: node.position?.start.line,
-                            })
-                            return
-                        }
-                        const normalized = requested
-                            .replaceAll("\\", "/")
-                            .replace(/^\//, "")
-                        if (normalized.split("/").includes("..")) {
-                            violations.push({
-                                path: file.path,
-                                message: `snippet path may not traverse directories: ${requested}`,
-                                line: node.position?.start.line,
-                            })
-                            return
-                        }
-                        const base = normalized.startsWith("snippets/")
-                            ? normalized
-                            : `snippets/${normalized}`
-                        const candidates = /\.(mdx|md)$/i.test(base)
-                            ? [base]
-                            : [`${base}.mdx`, `${base}.md`]
-                        const snippetPath = candidates.find((candidate) =>
-                            snippetTrees.has(candidate),
-                        )
-                        const snippet = snippetPath
-                            ? snippetTrees.get(snippetPath)
-                            : undefined
-                        if (!snippet) {
-                            violations.push({
-                                path: file.path,
-                                message: `missing snippet file: ${requested}`,
-                                line: node.position?.start.line,
-                            })
-                            return
-                        }
-                        if (
-                            typeof index === "number" &&
-                            parent &&
-                            "children" in parent &&
-                            Array.isArray(parent.children)
-                        ) {
-                            parent.children.splice(
-                                index,
-                                1,
-                                ...structuredClone(snippet.children),
-                            )
-                        }
-                    })
-                },
-                // The human rendition (docs_page.source): the page as MDX
-                // once snippets, snippet props, page constants and docs
-                // variables are resolved and links/assets rebased — before
-                // any UI-shaping transform. The PDF export reads it, since
-                // snippet bodies do not exist at serve time. Stringified with
-                // the processor's own syntax extensions (MDX, GFM, math); a
-                // node they cannot print keeps the authored source instead.
-                function captureHumanSource(
-                    this: ThisParameterType<Plugin<[], Root>>,
-                ) {
-                    const extensions = this.data("toMarkdownExtensions") ?? []
-                    return (tree: Root) => {
-                        const copy = structuredClone(tree)
-                        copy.children = copy.children.filter(
-                            (node) => node.type !== "yaml",
-                        )
-                        // A flow element holding bare phrasing (`<Check>Run
-                        // `x` now.</Check>`) would print each inline node as
-                        // its own block; wrap the run in one paragraph.
-                        visit(copy, "mdxJsxFlowElement", (node) => {
-                            if (
-                                node.children.length > 0 &&
-                                node.children.every((child) => phrasing(child))
-                            )
-                                node.children = [
-                                    {
-                                        type: "paragraph",
-                                        children: node.children.filter(
-                                            (child) => phrasing(child),
-                                        ),
-                                    },
-                                ]
-                        })
-                        try {
-                            humanSource = toMarkdown(copy, { extensions })
-                        } catch {
-                            // The authored source is stored instead; the
-                            // PDF prints it as written (variables and
-                            // snippets unresolved), so say so.
-                            humanSource = null
-                            parsedConfig.diagnostics.push({
-                                code: "content_suspect",
-                                severity: "warn",
-                                message:
-                                    "The PDF export uses the authored source for this page: snippets and docs variables print unresolved.",
-                                path: file.path,
-                            })
-                        }
-                    }
-                },
+                remarkInlineLegacySnippets({
+                    path: file.path,
+                    snippetTrees,
+                    violations,
+                }),
+                remarkCaptureHumanSource({
+                    path: file.path,
+                    diagnostics: parsedConfig.diagnostics,
+                    onCapture: (source) => {
+                        humanSource = source
+                    },
+                }),
                 remarkAgentBlocks,
                 remarkCodeGroupTabs,
                 // Empty <Agent> blocks across the default chain so the TOC
@@ -2459,217 +2707,8 @@ export async function compileDocs(
                     diagnostics: parsedConfig.diagnostics,
                     moduleScopeNames,
                 }),
-                // Comment-only expressions (`{/* vale off */}`) render
-                // nothing: drop them so neither the agent markdown nor the
-                // stored HAST carries them (and SSR classification never
-                // trips on them). Runs after snippet inlining so transcluded
-                // comments vanish too.
-                () => (tree: Root) => {
-                    visit(tree, (node, index, parent) => {
-                        if (
-                            (node.type !== "mdxFlowExpression" &&
-                                node.type !== "mdxTextExpression") ||
-                            !parent ||
-                            typeof index !== "number"
-                        )
-                            return
-                        const estree = node.data?.estree
-                        if (!estree || estree.body.length > 0) return
-                        parent.children.splice(index, 1)
-                        return index
-                    })
-                },
-                // Fumadocs 16.17 stringifies authored source. Replace that
-                // source with the fully transformed agent tree so snippets,
-                // variables and synthetic UI nodes keep their ingest semantics.
-                function agentSource(
-                    this: ThisParameterType<Plugin<[], Root>>,
-                ) {
-                    const extensions = this.data("toMarkdownExtensions") ?? []
-                    const stringify = (
-                        node: Nodes,
-                        parent: Parents | undefined,
-                        state: Parameters<Handle>[2],
-                        info: Parameters<Handle>[3],
-                    ): string => {
-                        if (
-                            node.type !== "mdxJsxFlowElement" &&
-                            node.type !== "mdxJsxTextElement"
-                        )
-                            return ""
-                        // Visibility directives (remarkAgentBlocks tags
-                        // <Human>/<Agent>/<Visibility> with _stringify)
-                        // belong to fumadocs' default handling: drop or
-                        // unwrap. Rebuilding them below would lose the
-                        // tag and leak human-only text to agents.
-                        const visibility = z
-                            .union([
-                                z.literal("children-only"),
-                                z.object({ text: z.string() }),
-                            ])
-                            .safeParse(
-                                node.data
-                                    ? Reflect.get(node.data, "_stringify")
-                                    : undefined,
-                            )
-                        if (visibility.success) {
-                            if (typeof visibility.data === "object")
-                                return visibility.data.text
-                            return node.type === "mdxJsxFlowElement"
-                                ? state.containerFlow(node, info)
-                                : state.containerPhrasing(node, info)
-                        }
-                        // Serialise with the raw mdx-jsx handler: the
-                        // fumadocs default drops boolean attributes
-                        // (`value: null`), so ParamField `required` /
-                        // `deprecated` vanished. Everything else mirrors
-                        // that default: spreads drop, expression values
-                        // print as their source text.
-                        const serialize = (
-                            element: typeof node | MdxJsxTextElement,
-                        ) => {
-                            const attributes: MdxJsxTextElement["attributes"] =
-                                []
-                            for (const attribute of element.attributes) {
-                                if (
-                                    attribute.type ===
-                                    "mdxJsxExpressionAttribute"
-                                )
-                                    continue
-                                if (
-                                    attribute.value === null ||
-                                    attribute.value === undefined
-                                ) {
-                                    attributes.push(attribute)
-                                    continue
-                                }
-                                const value =
-                                    typeof attribute.value === "string"
-                                        ? attribute.value
-                                        : attribute.value.value
-                                if (value)
-                                    attributes.push({
-                                        type: "mdxJsxAttribute",
-                                        name: attribute.name,
-                                        value,
-                                    })
-                            }
-                            const handlers = mdxJsxToMarkdown().handlers
-                            return element.type === "mdxJsxFlowElement"
-                                ? handlers?.mdxJsxFlowElement?.(
-                                      { ...element, attributes },
-                                      parent,
-                                      state,
-                                      info,
-                                  )
-                                : handlers?.mdxJsxTextElement?.(
-                                      { ...element, attributes },
-                                      parent,
-                                      state,
-                                      info,
-                                  )
-                        }
-                        if (node.type === "mdxJsxTextElement")
-                            return serialize(node) ?? ""
-                        if (node.name === "ViewGroup" || node.name === "View")
-                            return state.containerFlow(node, info)
-                        // remarkCodeTab's generated tab shell is UI
-                        // chrome: emit only the fences, carrying the tab
-                        // label back as a `title=` (remarkCodeGroupTabs
-                        // moved it to `tab=`, which remarkCodeTab
-                        // consumed) so ```bash title="curl" reads like
-                        // the source and the rest of the meta (icon=,
-                        // {1,3}) follows untouched.
-                        if (node.name === "CodeBlockTabs") {
-                            const fences: RootContent[] = []
-                            for (const tab of node.children) {
-                                if (
-                                    tab.type !== "mdxJsxFlowElement" ||
-                                    tab.name !== "CodeBlockTab"
-                                )
-                                    continue
-                                const valueAttribute = tab.attributes.find(
-                                    (attribute) =>
-                                        attribute.type === "mdxJsxAttribute" &&
-                                        attribute.name === "value",
-                                )
-                                const title =
-                                    valueAttribute?.type ===
-                                        "mdxJsxAttribute" &&
-                                    typeof valueAttribute.value === "string"
-                                        ? valueAttribute.value
-                                        : null
-                                for (const child of tab.children) {
-                                    if (
-                                        child.type !== "code" ||
-                                        title === null
-                                    ) {
-                                        fences.push(child)
-                                        continue
-                                    }
-                                    fences.push({
-                                        ...child,
-                                        meta: [
-                                            `title="${title.replaceAll('"', "")}"`,
-                                            child.meta?.trim() ?? "",
-                                        ]
-                                            .filter(Boolean)
-                                            .join(" "),
-                                    })
-                                }
-                            }
-                            return state.containerFlow(
-                                { type: "root", children: fences },
-                                info,
-                            )
-                        }
-                        // A flow element holding only inline content
-                        // (<Tip>verify with `bun --version`.</Tip>) is
-                        // serialised as a text element: one line, no
-                        // blank-line-separated fragments. A single
-                        // paragraph child is unwrapped the same way.
-                        const [only] = node.children
-                        const inline =
-                            node.children.length === 1 &&
-                            only?.type === "paragraph"
-                                ? only.children
-                                : node.children.every((child) =>
-                                        phrasing(child),
-                                    )
-                                  ? node.children.filter((child) =>
-                                        phrasing(child),
-                                    )
-                                  : null
-                        if (inline === null || inline.length === 0)
-                            return serialize(node) ?? ""
-                        return (
-                            serialize({
-                                type: "mdxJsxTextElement",
-                                name: node.name,
-                                attributes: node.attributes,
-                                children: inline,
-                            }) ?? ""
-                        )
-                    }
-                    const transform: ReturnType<Plugin<[], Root>> = (
-                        tree,
-                        file,
-                    ) => {
-                        replaceSource(
-                            file,
-                            tree,
-                            toMarkdown(tree, {
-                                extensions,
-                                handlers: {
-                                    mdxJsxFlowElement: stringify,
-                                    mdxJsxTextElement: stringify,
-                                    mdxjsEsm: () => "",
-                                },
-                            }),
-                        )
-                    }
-                    return transform
-                },
+                remarkStripEmptyExpressions,
+                remarkAgentSource,
                 [
                     remarkLLMs,
                     { _data: true, headingIds: false } satisfies LLMsOptions,
@@ -2713,31 +2752,7 @@ export async function compileDocs(
                 () => (tree: HastRoot) => {
                     capturedHasts.push(structuredClone(tree))
                 },
-                // Compiled JS only (the hast above is already captured):
-                // MDX resolves markdown elements through the component map
-                // but emits authored lowercase JSX as bare intrinsics, which
-                // would skip what the stored-hast path applies (HastBody maps
-                // every element): the iframe sandbox, image zoom and loading
-                // hints, video playback defaults, and the link href guard.
-                // Pipeline-internal names route them through the same
-                // components; authors cannot write those names themselves.
-                () => (tree: HastRoot) => {
-                    const pipelineNames: Record<string, string> = {
-                        iframe: "SandboxedIframe",
-                        img: "ArticleImage",
-                        video: "DocsVideo",
-                        a: "SafeLink",
-                    }
-                    visit(tree, (node) => {
-                        if (
-                            (node.type === "mdxJsxFlowElement" ||
-                                node.type === "mdxJsxTextElement") &&
-                            node.name &&
-                            Object.hasOwn(pipelineNames, node.name)
-                        )
-                            node.name = pipelineNames[node.name] ?? node.name
-                    })
-                },
+                rehypeRenameIntrinsicJsx,
             ],
         })
 

@@ -535,6 +535,9 @@ describe.skipIf(!runnable)("docs page loader cache", () => {
         expect(await page.locator("[data-api-playground]").count()).toBe(0)
 
         await tryIt.click()
+        await expect
+            .poll(() => tryIt.getAttribute("aria-expanded"))
+            .toBe("true")
         // Longer than the old 2 s DOM-polling budget gave the chunk.
         await page.waitForTimeout(2_500)
         release()

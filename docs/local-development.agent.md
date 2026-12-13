@@ -58,7 +58,7 @@ This local workflow uses repository commands, not an SDK.
 ## Facts
 
 - The Node.js requirement is version 24 or newer.
-- Repository CI uses Bun 1.4.3; the repository does not declare a minimum Bun version.
+- Repository CI uses Bun 1.4.5; the repository does not declare a minimum Bun version.
 - Default local commands run from the repository root containing `package.json`, `.env.example`, and `docker-compose.yml`.
 - The local application origin is `http://localhost:3000`.
 - The bundled Compose service uses Postgres 17, database `docs`, user `postgres`, password `postgres`, and host binding `127.0.0.1:5440`.

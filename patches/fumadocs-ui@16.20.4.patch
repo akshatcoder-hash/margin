@@ -1,8 +1,8 @@
 diff --git a/dist/components/sidebar/base.js b/dist/components/sidebar/base.js
-index 0eac396..e59ba06 100644
+index 42d7a7d..5e0067f 100644
 --- a/dist/components/sidebar/base.js
 +++ b/dist/components/sidebar/base.js
-@@ -42,7 +42,7 @@ function SidebarProvider({ defaultOpenLevel = 0, prefetch, collapsible = true, c
+@@ -43,7 +43,7 @@ function SidebarProvider({ defaultOpenLevel = 0, prefetch, collapsible = true, c
  	const [open, setOpen] = useState(false);
  	const [collapsed, setCollapsed] = useState(false);
  	const pathname = usePathname();

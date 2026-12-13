@@ -119,6 +119,45 @@ function ResultLink({
     )
 }
 
+function EmptySearchResult() {
+    return null
+}
+
+function SearchResultItem({
+    item,
+    onClick,
+}: {
+    item: SearchItemType
+    onClick: () => void
+}) {
+    return item.type === "heading" || item.type === "text" ? (
+        // Section hit: indented under its
+        // page; url carries the #anchor.
+        <ResultLink item={item} onClick={onClick}>
+            <span aria-hidden className="ms-2 h-5 w-px shrink-0 bg-fd-border" />
+            <span className="line-clamp-2 min-w-0 text-fd-muted-foreground text-sm">
+                {markedText(item.content)}
+            </span>
+        </ResultLink>
+    ) : (
+        <ResultLink item={item} onClick={onClick}>
+            <FileTextIcon className="size-4 shrink-0 text-fd-muted-foreground" />
+            {item.type === "action" ? null : (
+                <span className="min-w-0">
+                    <span className="block truncate font-medium text-sm">
+                        {markedText(item.content)}
+                    </span>
+                    {item.breadcrumbs && item.breadcrumbs.length > 0 ? (
+                        <span className="block truncate text-fd-muted-foreground text-xs">
+                            {item.breadcrumbs.join(" › ")}
+                        </span>
+                    ) : null}
+                </span>
+            )}
+        </ResultLink>
+    )
+}
+
 /** fumadocs' SearchDialogInput hardcodes its i18n placeholder AFTER the
  * props spread — a bare input against the same context restores control. */
 function DialogInput(props: { placeholder?: string }) {
@@ -433,51 +472,8 @@ export function DocsSearchDialog({
                                   // (not via fumadocs' Empty slot) so it also
                                   // shows when the "Ask Assistant" action row
                                   // keeps the array non-empty.
-                                  Empty={() => null}
-                                  Item={({ item, onClick }) =>
-                                      item.type === "heading" ||
-                                      item.type === "text" ? (
-                                          // Section hit: indented under its
-                                          // page; url carries the #anchor.
-                                          <ResultLink
-                                              item={item}
-                                              onClick={onClick}
-                                          >
-                                              <span
-                                                  aria-hidden
-                                                  className="ms-2 h-5 w-px shrink-0 bg-fd-border"
-                                              />
-                                              <span className="line-clamp-2 min-w-0 text-fd-muted-foreground text-sm">
-                                                  {markedText(item.content)}
-                                              </span>
-                                          </ResultLink>
-                                      ) : (
-                                          <ResultLink
-                                              item={item}
-                                              onClick={onClick}
-                                          >
-                                              <FileTextIcon className="size-4 shrink-0 text-fd-muted-foreground" />
-                                              {item.type === "action" ? null : (
-                                                  <span className="min-w-0">
-                                                      <span className="block truncate font-medium text-sm">
-                                                          {markedText(
-                                                              item.content,
-                                                          )}
-                                                      </span>
-                                                      {item.breadcrumbs &&
-                                                      item.breadcrumbs.length >
-                                                          0 ? (
-                                                          <span className="block truncate text-fd-muted-foreground text-xs">
-                                                              {item.breadcrumbs.join(
-                                                                  " › ",
-                                                              )}
-                                                          </span>
-                                                      ) : null}
-                                                  </span>
-                                              )}
-                                          </ResultLink>
-                                      )
-                                  }
+                                  Empty={EmptySearchResult}
+                                  Item={SearchResultItem}
                               />
                               {results &&
                               results.items.length === 0 &&

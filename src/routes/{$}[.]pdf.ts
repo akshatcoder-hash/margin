@@ -10,6 +10,7 @@ import {
     resolveDocsContext,
     resolvePage,
     sourceForActiveVersion,
+    storedAssetBytes,
 } from "@/lib/source"
 import { formatDocsPath } from "@/types/docs"
 
@@ -152,6 +153,8 @@ export async function getDocsPdf(input: {
     if (hashByUrl.size > 0 && ctx.versionId) {
         const rows = await db
             .select({
+                id: schema.docsAsset.id,
+                byteSize: schema.docsAsset.byteSize,
                 contentHash: schema.docsAsset.contentHash,
                 bytes: schema.docsAsset.bytes,
                 blobUrl: schema.docsAsset.blobUrl,
@@ -175,17 +178,28 @@ export async function getDocsPdf(input: {
                 ),
             )
         const rowByHash = new Map(rows.map((row) => [row.contentHash, row]))
+        const resolved = new Map<string, string>()
+        const versionId = ctx.versionId
+        const unique = [...rowByHash]
+        // Bound simultaneous source images and their storage leases.
+        for (let i = 0; i < unique.length; i += 4) {
+            await Promise.all(
+                unique.slice(i, i + 4).map(async ([hash, row]) => {
+                    const bytes = await storedAssetBytes(
+                        ctx.site.id,
+                        versionId,
+                        row,
+                    )
+                    const src = bytes
+                        ? `data:${row.mimeType};base64,${Buffer.from(bytes).toString("base64")}`
+                        : row.blobUrl
+                    if (src) resolved.set(hash, src)
+                }),
+            )
+        }
         for (const [url, hash] of hashByUrl) {
-            const row = rowByHash.get(hash)
-            if (!row) continue
-            if (row.bytes) {
-                images.set(
-                    url,
-                    `data:${row.mimeType};base64,${Buffer.from(row.bytes).toString("base64")}`,
-                )
-            } else if (row.blobUrl) {
-                images.set(url, row.blobUrl)
-            }
+            const src = resolved.get(hash)
+            if (src) images.set(url, src)
         }
     }
 

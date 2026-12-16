@@ -2072,6 +2072,7 @@ export function structuredDataFor(
             (client) =>
                 client
                     .select({
+                        siteId: schema.docsContentVersion.siteId,
                         searchCorpus: schema.docsContentVersion.searchCorpus,
                         searchCorpusUrl:
                             schema.docsContentVersion.searchCorpusUrl,
@@ -2084,8 +2085,20 @@ export function structuredDataFor(
         const inline = rows[0]?.searchCorpus
         const url = rows[0]?.searchCorpusUrl
         let gzipped: Buffer
+        const stored =
+            !inline && url && rows[0]
+                ? await extensions.readBlob?.({
+                      siteId: rows[0].siteId,
+                      versionId,
+                      url,
+                  })
+                : null
         if (inline) gzipped = Buffer.from(inline)
-        else if (url) {
+        else if (stored) gzipped = Buffer.from(stored)
+        else if (
+            url &&
+            /^(?:https?:\/\/|data:application\/gzip;base64,)/i.test(url)
+        ) {
             const response = await fetch(url, {
                 signal: AbortSignal.timeout(10_000),
             })
@@ -2100,8 +2113,11 @@ export function structuredDataFor(
         // are collectable the moment the Map exists.
         const json = (
             await new Promise<Buffer>((resolve, reject) => {
-                gunzip(gzipped, (error, result) =>
-                    error ? reject(error) : resolve(result),
+                gunzip(
+                    gzipped,
+                    stored ? { maxOutputLength: 64 * 1024 * 1024 } : {},
+                    (error, result) =>
+                        error ? reject(error) : resolve(result),
                 )
             })
         ).toString("utf8")
@@ -2112,6 +2128,43 @@ export function structuredDataFor(
     })().finally(() => structuredDataInFlight.delete(versionId))
     structuredDataInFlight.set(versionId, loading)
     return loading
+}
+
+/** Return inline or verified hosted bytes. The caller keeps its original
+ * URL handling only when the extension declines this object. */
+export async function storedAssetBytes(
+    siteId: string,
+    versionId: string,
+    row: Pick<
+        typeof schema.docsAsset.$inferSelect,
+        "id" | "contentHash" | "byteSize" | "bytes" | "blobUrl"
+    >,
+    range?: { start: number; end: number },
+) {
+    if (row.bytes)
+        return range
+            ? row.bytes.subarray(range.start, range.end + 1)
+            : row.bytes
+    if (!row.blobUrl) return null
+    const bytes = await extensions.readBlob?.({
+        range,
+        siteId,
+        versionId,
+        url: row.blobUrl,
+        asset: {
+            id: row.id,
+            byteSize: row.byteSize,
+            contentHash: row.contentHash,
+        },
+    })
+    if (
+        !bytes &&
+        !/^(?:https?:\/\/|data:image\/[\w+.-]+;base64,)/i.test(row.blobUrl)
+    )
+        throw new Error("Asset needs a storage reader")
+    if (bytes && range && bytes.length !== range.end - range.start + 1)
+        throw new Error("Invalid asset range length")
+    return bytes
 }
 
 /**

@@ -82,6 +82,16 @@ export interface TelemetryHooks {
 }
 
 export interface DocsExtensions {
+    /** Resolve a stored object for the selected site and version. Null keeps
+     * the original URL. A rejected read must never fall back to that URL. */
+    readBlob?(input: {
+        siteId: string
+        versionId: string
+        url: string
+        asset?: { id: string; contentHash: string; byteSize: number }
+        /** Inclusive byte offsets on an immutable asset. Return exactly this slice. */
+        range?: { start: number; end: number }
+    }): Promise<Uint8Array | null>
     resolveSite(request: Request): Promise<SiteResolution>
     requestPolicy(request: Request): RequestPolicy
     telemetry: TelemetryHooks

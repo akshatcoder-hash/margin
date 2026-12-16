@@ -119,12 +119,20 @@ describe("uploadLargeAssets small-asset inlining", () => {
                 asset(`icons/${i}.svg`, "image/svg+xml", perSmall),
             ),
             asset("hero.png", "image/png", INLINE_VERSION_BYTES + 1),
+            asset("placeholder.png", "image/png", 0),
         ]
         const output = await uploadLargeAssets(assets, {
             namespace,
             uploader: async (pathname) => ({
                 url: `https://blob.test/${pathname}`,
             }),
+        })
+        // A zero-byte placeholder fits even when both allowances are exhausted.
+        expect(
+            output.find((entry) => entry.path === "placeholder.png"),
+        ).toMatchObject({
+            bytes: new Uint8Array(0),
+            blobUrl: null,
         })
         const inlineSmall = output.filter(
             (entry) => entry.path.startsWith("icons/") && entry.bytes !== null,

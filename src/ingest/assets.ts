@@ -416,6 +416,8 @@ export async function uploadLargeAssets(
         namespace: string
         uploader?: AssetUploader
         dedupeExisting?: boolean
+        /** Each path owns a distinct immutable object in this uploader. */
+        perPath?: boolean
     },
 ): Promise<PreparedAsset[]> {
     if (!opts.uploader && !process.env.BLOB_READ_WRITE_TOKEN) return assets
@@ -446,17 +448,19 @@ export async function uploadLargeAssets(
     const inline = (asset: PreparedAsset) =>
         smallExempt.has(asset) ||
         (!uploadAll && asset.byteSize <= INLINE_ASSET_BYTES)
-    // Uploads are content-hash deduped: byte-identical sibling paths share
-    // one blob, so each unique hash is put at most once.
+    // Shared stores can dedupe sibling paths. A per-owner store needs a
+    // separate receipt for every path even when the content is identical.
+    const uploadId = (asset: PreparedAsset) =>
+        opts.perPath ? asset.path : asset.contentHash
     const pending = new Map<
         string,
         { pathname: string; bytes: Uint8Array; contentType: string }
     >()
     for (const asset of assets) {
-        if (inline(asset) || pending.has(asset.contentHash)) continue
+        if (inline(asset) || pending.has(uploadId(asset))) continue
         if (!asset.bytes)
             throw new Error(`asset ${asset.path} has no bytes to upload`)
-        pending.set(asset.contentHash, {
+        pending.set(uploadId(asset), {
             pathname: `${DOCS_ASSET_PREFIX}${opts.namespace}/${asset.contentHash}${extname(asset.path).toLowerCase()}`,
             bytes: asset.bytes,
             contentType: asset.mimeType,
@@ -471,6 +475,7 @@ export async function uploadLargeAssets(
     // settles via allowOverwrite.
     if (
         opts.dedupeExisting &&
+        !opts.perPath &&
         pending.size > 0 &&
         process.env.BLOB_READ_WRITE_TOKEN
     ) {
@@ -533,7 +538,7 @@ export async function uploadLargeAssets(
     }
     return assets.map((asset) => {
         if (inline(asset)) return asset
-        const blobUrl = uploadedByHash.get(asset.contentHash)
+        const blobUrl = uploadedByHash.get(uploadId(asset))
         if (!blobUrl) throw new Error(`asset ${asset.path} was not uploaded`)
         return { ...asset, bytes: null, blobUrl }
     })

@@ -4,7 +4,7 @@ import { z } from "zod"
 import { db, schema } from "@/db"
 import { agentConfig } from "@/lib/agent.config"
 import { withBase } from "@/lib/base-path"
-import { resolveSiteVersion } from "@/lib/source"
+import { resolveSiteVersion, storedAssetBytes } from "@/lib/source"
 
 /**
  * A miss is version-scoped, not immutable like a hit: the next publish can
@@ -129,6 +129,8 @@ export async function getDocsAsset(input: {
     const wantsVariant = variant.w !== undefined || variant.f !== undefined
     const rows = await db
         .select({
+            id: schema.docsAsset.id,
+            contentHash: schema.docsAsset.contentHash,
             bytes: schema.docsAsset.bytes,
             blobUrl: schema.docsAsset.blobUrl,
             mimeType: schema.docsAsset.mimeType,
@@ -145,13 +147,15 @@ export async function getDocsAsset(input: {
         .limit(1)
     const asset = rows[0]
     if (!asset) return new Response("Not Found", notFoundInit)
+    const versionId = ctx.versionId
     if (wantsVariant && RESIZABLE.has(asset.mimeType)) {
         // The slot covers the source download too: a burst of variant
         // requests must not materialise dozens of 20 MB sources while
         // waiting for Sharp.
         const result = await withTransformSlot(async () => {
-            const source = asset.bytes
-                ? new Uint8Array(asset.bytes)
+            const bytes = await storedAssetBytes(ctx.site.id, versionId, asset)
+            const source = bytes
+                ? new Uint8Array(bytes)
                 : asset.blobUrl
                   ? await fetch(asset.blobUrl, {
                         signal: AbortSignal.timeout(10_000),
@@ -185,15 +189,55 @@ export async function getDocsAsset(input: {
             },
         })
     }
-    if (asset.bytes) {
+    // Resolve a single range before I/O. The store pins the version that
+    // was verified at publication and validates its Content-Range.
+    let slice: { start: number; end: number } | undefined
+    const range = /^bytes=(\d*)-(\d*)$/.exec(
+        input.request.headers.get("range") ?? "",
+    )
+    if (
+        range &&
+        (range[1] || range[2]) &&
+        !input.request.headers.has("if-range")
+    ) {
+        const start = range[1]
+            ? Number(range[1])
+            : Math.max(0, asset.byteSize - Number(range[2]))
+        const end =
+            range[1] && range[2]
+                ? Math.min(Number(range[2]), asset.byteSize - 1)
+                : asset.byteSize - 1
+        if (start > end)
+            return new Response(null, {
+                status: 416,
+                headers: {
+                    "Content-Range": `bytes */${asset.byteSize}`,
+                    "Cache-Control": "no-store",
+                },
+            })
+
+        slice = { start, end }
+    }
+    const bytes = await storedAssetBytes(ctx.site.id, versionId, asset, slice)
+    if (bytes) {
         const headers: Record<string, string> = {
             "Content-Type": asset.mimeType,
             "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
         }
         if (asset.mimeType === "image/svg+xml")
             headers["Content-Security-Policy"] =
                 "default-src 'none'; style-src 'unsafe-inline'; sandbox"
-        return new Response(new Uint8Array(asset.bytes), { headers })
+        headers["Accept-Ranges"] = "bytes"
+        headers["Content-Length"] = String(bytes.byteLength)
+        if (slice)
+            headers["Content-Range"] =
+                `bytes ${slice.start}-${slice.end}/${asset.byteSize}`
+        const body = new Blob([new Uint8Array(bytes)])
+        return new Response(body.stream(), {
+            status: slice ? 206 : 200,
+            headers,
+        })
     }
     if (asset.blobUrl) {
         const headers: Record<string, string> = {

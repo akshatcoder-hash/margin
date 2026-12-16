@@ -6,7 +6,7 @@ import { db, schema } from "@/db"
 import { captureException } from "@/instrument"
 import { agentConfig } from "@/lib/agent.config"
 import { buildOgPayload, luminanceAppearance } from "@/lib/og"
-import { resolveDocsContext, resolvePage } from "@/lib/source"
+import { resolveDocsContext, resolvePage, storedAssetBytes } from "@/lib/source"
 import type { ResolvedTabGroup } from "@/types/docs"
 import geistBoldDataUri from "../../../../node_modules/geist/dist/fonts/geist-sans/Geist-Bold.ttf?inline"
 import geistRegularDataUri from "../../../../node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf?inline"
@@ -187,6 +187,8 @@ export async function getDocsOgImage(input: {
             if (missing.length === 0) return resolved
             const rows = await db
                 .select({
+                    id: schema.docsAsset.id,
+                    byteSize: schema.docsAsset.byteSize,
                     contentHash: schema.docsAsset.contentHash,
                     bytes: schema.docsAsset.bytes,
                     blobUrl: schema.docsAsset.blobUrl,
@@ -208,9 +210,15 @@ export async function getDocsOgImage(input: {
                     // as the ingest fetches: a stalled or aborted
                     // blob CDN degrades the card (Geist, gradient,
                     // text site name) instead of 500ing it.
-                    const bytes = row?.bytes
-                        ? Buffer.from(row.bytes)
-                        : row?.blobUrl
+                    if (!row) return
+                    const source = await storedAssetBytes(
+                        ctx.site.id,
+                        versionId,
+                        row,
+                    )
+                    const bytes = source
+                        ? Buffer.from(source)
+                        : row.blobUrl
                           ? await fetch(row.blobUrl, {
                                 signal: AbortSignal.timeout(10_000),
                             })
@@ -222,7 +230,7 @@ export async function getDocsOgImage(input: {
                                 )
                                 .catch(() => null)
                           : null
-                    if (!row || !bytes) return
+                    if (!bytes) return
                     const asset = { mimeType: row.mimeType, bytes }
                     // Misses and failures are never memoized: the
                     // next card retries them.

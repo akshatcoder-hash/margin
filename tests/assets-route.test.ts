@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { db, schema } from "@/db"
 import { getDocsAsset } from "@/routes/[_]assets/$hash"
 import { hasDocsDb, requestFor } from "./context"
-import { previewHost, siteHost } from "./site-hosts"
+import { extensions, previewHost, siteHost } from "./site-hosts"
 
 // Seeds many sites side by side: resolve each request's site by host.
 vi.mock("#docs-extensions", () => import("./site-hosts"))
@@ -79,7 +79,49 @@ describe.skipIf(!hasDocsDb)("docs asset route isolation", () => {
     })
 
     afterEach(async () => {
+        delete extensions.readBlob
         await db.delete(schema.docsSite).where(eq(schema.docsSite.id, siteId))
+    })
+
+    it("serves a hosted video range without exposing a storage redirect", async () => {
+        const id = randomUUID()
+        const contentHash = "b".repeat(64)
+        const url = "https://blob.example/video.mp4"
+        const original = Buffer.alloc(300_000)
+        original.set([7, 8, 9], 299_997)
+        await db.insert(schema.docsAsset).values({
+            id,
+            siteId,
+            versionId: productionVersionId,
+            path: "video.mp4",
+            mimeType: "video/mp4",
+            contentHash,
+            blobUrl: url,
+            byteSize: original.length,
+        })
+        const read = vi.fn(async () => original.subarray(299_997))
+        extensions.readBlob = read
+        const request = requestFor(siteHost(slug), `/_assets/${contentHash}`)
+        request.headers.set("Range", "bytes=-3")
+        const response = await getDocsAsset({
+            request,
+            params: { hash: contentHash },
+        })
+        expect(read).toHaveBeenCalledWith({
+            siteId,
+            versionId: productionVersionId,
+            url,
+            asset: { id, contentHash, byteSize: original.length },
+            range: { start: 299_997, end: 299_999 },
+        })
+        expect(response.status).toBe(206)
+        expect(response.headers.get("content-range")).toBe(
+            "bytes 299997-299999/300000",
+        )
+        expect(response.headers.has("location")).toBe(false)
+        expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([
+            7, 8, 9,
+        ])
     })
 
     it("serves only the active version and sandboxes SVG responses", async () => {

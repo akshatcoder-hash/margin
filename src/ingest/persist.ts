@@ -37,6 +37,8 @@ export type PersistSearchCorpus =
 export type PersistDocsInput = PersistSearchCorpus & PersistDocsContent
 
 export interface PersistDocsContent {
+    /** Validate external references in the same transaction before publication. */
+    verifyUploads?: (tx: Pick<typeof db, "execute">) => Promise<void>
     siteId: string
     commitSha: string
     kind: DocsContentVersionKind
@@ -395,6 +397,8 @@ export async function persistDocsVersion(
                 })),
             )
         }
+
+        await input.verifyUploads?.(tx)
 
         // hast JSON length is measured directly (it dwarfs the heuristic
         // terms for SSR pages); computed once per page, ingest-time only.

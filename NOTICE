@@ -34,8 +34,9 @@ license and are not included in this repository.
 fumadocs — MIT License, Copyright (c) 2023 Fuma
 Source: https://github.com/fuma-nama/fumadocs.
 This distribution modifies fumadocs-ui with
-patches/fumadocs-ui@16.16.2.patch to change the mobile drawer breakpoint
-from 768px to 1024px. The upstream MIT license remains applicable.
+patches/fumadocs-ui@16.20.4.patch to change the mobile drawer breakpoint
+from 768px to 1024px and to render page content before navigation chrome in
+HTML document order. The upstream MIT license remains applicable.
 
 Vendored shadcn code
 src/components/ui/toast.tsx adapts the Base UI toast from:

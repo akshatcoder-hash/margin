@@ -4,6 +4,7 @@ import {
     siteInstructionsBlock,
     slugsToMarkdownPath,
 } from "./agent-content"
+import { agentFeedbackLine } from "./agent-feedback-line"
 import type { DocsContext } from "./source"
 
 function mdLink(
@@ -19,6 +20,7 @@ function mdLink(
 /** /skill.md — concise "how to use these docs as an agent" guide. No self-promotion. */
 export function renderSkill(origin: string, ctx: DocsContext): string {
     const pages = orderedPages(ctx)
+    const feedbackLine = agentFeedbackLine(origin)
     return [
         `# ${ctx.identity.name} — agent guide`,
         "",
@@ -29,6 +31,7 @@ export function renderSkill(origin: string, ctx: DocsContext): string {
         `- Page index: \`${origin}/llms.txt\` · full corpus: \`${origin}/llms-full.txt\``,
         `- Search: \`${origin}/api/search?query=...\` · one-fetch page bundle: \`${origin}/api/agent/context/<slug>\``,
         `- MCP server (streamable-http): \`${origin}/api/mcp\``,
+        ...(feedbackLine ? [feedbackLine] : []),
         "",
         "## Start here",
         "",
@@ -40,10 +43,12 @@ export function renderSkill(origin: string, ctx: DocsContext): string {
 
 /** /AGENTS.md — a medium-depth page index with .md links. */
 export function renderAgents(origin: string, ctx: DocsContext): string {
+    const feedbackLine = agentFeedbackLine(origin)
     return [
         `# ${ctx.identity.name}`,
         "",
         "Documentation index for coding agents — each link returns clean markdown.",
+        ...(feedbackLine ? [feedbackLine] : []),
         "",
         ...orderedPages(ctx).map((p) => mdLink(origin, p, ": ")),
         "",

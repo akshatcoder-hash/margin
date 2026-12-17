@@ -11,7 +11,9 @@ import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 import { z } from "zod"
 import { db, schema } from "@/db"
+import { agentConfig } from "@/lib/agent.config"
 import { htmlPageEtag } from "@/lib/agent-content"
+import { renderAgents, renderSkill } from "@/lib/agent-skill"
 import { buildSitemapMarkdown, buildSitemapXml } from "@/lib/agent-surface"
 import { siteScope } from "@/lib/base-path"
 import { llmsIndexResponse } from "@/lib/llms-index"
@@ -299,6 +301,55 @@ describe.skipIf(!hasDocsDb)("agent indexes", () => {
 
     afterAll(async () => {
         await db.delete(schema.docsSite).where(eq(schema.docsSite.id, siteId))
+    })
+
+    test("agent surfaces advertise feedback reporting", async () => {
+        const markdown = await (
+            await getDocsMarkdown({
+                request: requestFor(hostname, "/alpha.md"),
+                params: { _splat: "alpha" },
+            })
+        ).text()
+        const llms = await (
+            await llmsIndexResponse(requestFor(hostname, "/llms.txt"), [])
+        ).text()
+        const ctx = await resolveDocsContext(requestFor(hostname, "/"))
+        const skill = renderSkill(`http://${hostname}`, ctx)
+        const agents = renderAgents(`http://${hostname}`, ctx)
+        for (const body of [markdown, llms, skill, agents]) {
+            expect(body).toContain("submit_feedback")
+            expect(body).toContain("/api/agent/feedback")
+            expect(body).toContain('"url"')
+            expect(body).toContain('"kind"')
+            expect(body).toContain('"message"')
+            expect(body).toContain("incorrect")
+            expect(body).toContain("not_helpful")
+        }
+        expect(markdown).toContain(`"url":"http://${hostname}/alpha"`)
+    })
+
+    test("agent surfaces omit disabled feedback channels", async () => {
+        const originalFeedback = agentConfig.surfaces.feedback
+        const originalMcp = agentConfig.surfaces.mcp
+        try {
+            agentConfig.surfaces.feedback = false
+            const withoutFeedback = await (
+                await llmsIndexResponse(requestFor(hostname, "/llms.txt"), [])
+            ).text()
+            expect(withoutFeedback).not.toContain("submit_feedback")
+            expect(withoutFeedback).not.toContain("/api/agent/feedback")
+
+            agentConfig.surfaces.feedback = true
+            agentConfig.surfaces.mcp = false
+            const withoutMcp = await (
+                await llmsIndexResponse(requestFor(hostname, "/llms.txt"), [])
+            ).text()
+            expect(withoutMcp).not.toContain("submit_feedback")
+            expect(withoutMcp).toContain("/api/agent/feedback")
+        } finally {
+            agentConfig.surfaces.feedback = originalFeedback
+            agentConfig.surfaces.mcp = originalMcp
+        }
     })
 
     test("llms.txt sections follow docs.json tabs", async () => {

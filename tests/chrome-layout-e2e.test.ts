@@ -90,6 +90,9 @@ describe.skipIf(!runnable)("docs chrome layout", () => {
             "/llms.txt",
         )
         expect(searchable.slice(directive, directive + 500)).toContain(".md")
+        expect(searchable.slice(directive, directive + 800)).toContain(
+            "/api/agent/feedback",
+        )
     })
 
     it("closing search returns focus to the trigger that opened it", async () => {

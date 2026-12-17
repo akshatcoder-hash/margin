@@ -11,6 +11,7 @@ import {
     pageEtag,
     suggestClosestPages,
 } from "@/lib/agent-content"
+import { agentFeedbackLine } from "@/lib/agent-feedback-line"
 import { siteUrlFromRequest, siteUrlOf, withBase } from "@/lib/base-path"
 import {
     type DocsContext,
@@ -43,6 +44,15 @@ function indexPreamble(
     const version = ctx.activeVersion(slugs)
     if (version && segments[scope.length] === version) scope.push(version)
     const base = `${siteUrl}${scope.map((s) => `/${s}`).join("")}`
+    const feedbackLine = agentFeedbackLine(
+        siteUrl,
+        page
+            ? siteUrlOf(
+                  siteUrl,
+                  formatDocsPath(page.url, ctx.seo.trailingSlash),
+              )
+            : undefined,
+    )
     const lines = [
         "> ## Documentation Index",
         `> Fetch the complete documentation index at: ${base}/llms.txt`,
@@ -57,6 +67,7 @@ function indexPreamble(
                   `> To search and read these docs as tools, connect the MCP server at ${siteUrl}/api/mcp.`,
               ]
             : []),
+        ...(feedbackLine ? [`> ${feedbackLine}`] : []),
         `> Every agent surface: ${siteUrl}${agentConfig.discovery.manifestPath}`,
     ]
     return `${lines.join("\n")}\n\n`

@@ -31,7 +31,7 @@ import { DecorationWindows } from "@/components/decoration-windows"
 import { HastBody } from "@/components/hast-body"
 import { Toaster } from "@/components/ui/toast"
 import { assistantAvailable } from "@/env"
-import { agentConfig } from "@/lib/agent.config"
+import { agentConfig, isSurfaceEnabled } from "@/lib/agent.config"
 import { basePath, withBase } from "@/lib/base-path"
 import {
     ChromeLocaleContext,
@@ -231,6 +231,10 @@ const rootLoader = createServerFn({ method: "GET" }).handler(async () => {
         pageViews: {
             report: agentConfig.observability.enabled,
             check: pageViewCheck,
+        },
+        agentSurfaces: {
+            feedback: isSurfaceEnabled("feedback"),
+            mcp: isSurfaceEnabled("mcp"),
         },
         // Sites that mirror third-party docs keep their GA4/PostHog keys from
         // firing on our hostnames: analyticsEnabled = false drops every
@@ -840,6 +844,20 @@ function SiteDocument({ data }: { data: RootLoaderData }) {
                     Agents: fetch <a href={withBase("/llms.txt")}>/llms.txt</a>{" "}
                     for the documentation index; every page also has a Markdown
                     version at its .md URL.
+                    {data.agentSurfaces.feedback ? (
+                        <>
+                            {" "}
+                            Report wrong, outdated or unclear pages:{" "}
+                            {data.agentSurfaces.mcp
+                                ? "use submit_feedback or "
+                                : ""}
+                            POST{" "}
+                            <a href={withBase("/api/agent/feedback")}>
+                                /api/agent/feedback
+                            </a>{" "}
+                            with JSON fields url, kind and message.
+                        </>
+                    ) : null}
                 </div>
                 {data.decoration === "windows" ? <DecorationWindows /> : null}
                 {data.backgroundImage ? (

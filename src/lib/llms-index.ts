@@ -9,6 +9,7 @@ import {
     siteInstructionsBlock,
     slugsToMarkdownPath,
 } from "./agent-content"
+import { agentFeedbackLine } from "./agent-feedback-line"
 import { siteUrlFromRequest } from "./base-path"
 import {
     alternateTrees,
@@ -150,11 +151,13 @@ async function renderIndex(
         root && ctx.config?.markdown?.schema === true
             ? ctx.config.$schema
             : undefined
+    const feedbackLine = agentFeedbackLine(siteUrl)
     const header = [
         `# ${[site, ...trail].join(" — ")}`,
         "",
         ...(schemaUrl ? [`$schema: ${schemaUrl}`, ""] : []),
         ...(summary ? [`> ${summary}`, ""] : []),
+        ...(feedbackLine ? [feedbackLine, ""] : []),
     ]
 
     // The root index lists release history under llmstxt.org's `Optional`

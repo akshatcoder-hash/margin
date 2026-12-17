@@ -134,6 +134,7 @@ const FAILURE_ENTRY_BYTES = 64
 const sandboxOutputSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("html"), html: z.string() }),
     z.object({ kind: z.literal("oversized"), length: z.number() }),
+    z.object({ kind: z.literal("error") }),
 ])
 
 let evaluations = 0
@@ -184,6 +185,7 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
         // Serialize through the shared isolate (see the module comment): the
         // turn settles either way, so a failed render never blocks the queue.
         let siteStage = false
+        let renderTimedOut = false
         const turn = queue.then(async (): Promise<SandboxRenderResult> => {
             // Lazy: the native addon loads on first use, so a host without the
             // prebuilt binary degrades to the client-only path rather than
@@ -238,13 +240,30 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                         },
                     ),
                 )
-                return output.kind === "html"
-                    ? { ok: true, html: output.html }
-                    : {
-                          ok: false,
-                          reason: "oversized",
-                          message: `rendered ${output.length} chars; limit ${SANDBOX_MAX_HTML_BYTES}`,
-                      }
+                if (output.kind === "html")
+                    return { ok: true, html: output.html }
+                if (output.kind === "oversized")
+                    return {
+                        ok: false,
+                        reason: "oversized",
+                        message: `rendered ${output.length} chars; limit ${SANDBOX_MAX_HTML_BYTES}`,
+                    }
+                return {
+                    ok: false,
+                    reason: "throw",
+                    message: "page render threw",
+                }
+            } catch (error) {
+                const message =
+                    error instanceof Error ? error.message : String(error)
+                if (
+                    siteStage &&
+                    /^Script execution timed out\.?$/i.test(message)
+                ) {
+                    renderTimedOut = true
+                    if (!isolate.isDisposed) isolate.dispose()
+                }
+                throw error
             } finally {
                 context.release()
             }
@@ -268,10 +287,10 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                 ok: false,
                 reason: !siteStage
                     ? "unavailable"
-                    : disposed
-                      ? "memory"
-                      : /^Script execution timed out\.?$/i.test(message)
-                        ? "timeout"
+                    : renderTimedOut
+                      ? "timeout"
+                      : disposed
+                        ? "memory"
                         : "throw",
                 message: message.slice(0, 500),
             }

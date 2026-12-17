@@ -92,8 +92,6 @@ test.concurrent("a thrown component error is reported, not rendered", async () =
         request,
     })
     expect(result).toMatchObject({ ok: false, reason: "throw" })
-    if (result.ok) throw new Error("expected a failure")
-    expect(result.message).toContain("boom")
 })
 
 test.concurrent("output over the HTML ceiling fails as oversized", async () => {

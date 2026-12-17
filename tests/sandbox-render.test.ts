@@ -67,6 +67,28 @@ test.concurrent("a runaway expression fails as a timeout", async () => {
     expect(result).toMatchObject({ ok: false, reason: "timeout" })
 })
 
+test.concurrent("a shared caller cache key does not serve another compiled body", async () => {
+    const shared = "v-cache-binding:shared"
+    const first = await renderMdxInSandbox({
+        compiledJs: compiledPage('"first page content"'),
+        pageUrl: "/cache-first",
+        cacheKey: shared,
+        variations: null,
+        request,
+    })
+    const second = await renderMdxInSandbox({
+        compiledJs: compiledPage('"second page content"'),
+        pageUrl: "/cache-second",
+        cacheKey: shared,
+        variations: null,
+        request,
+    })
+    if (!first.ok) throw new Error(first.message)
+    if (!second.ok) throw new Error(second.message)
+    expect(second.html).toContain("second page content")
+    expect(second.html).not.toContain("first page content")
+})
+
 test.concurrent("site code sees no host globals", async () => {
     const result = await renderMdxInSandbox({
         compiledJs: compiledPage(

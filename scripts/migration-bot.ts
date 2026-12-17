@@ -2,6 +2,7 @@
 import { appendFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { MigrationBotError, runMigrationBot } from "../src/migration-bot/bot.ts"
+import { locateMigrationSource } from "../src/migration-bot/detect.ts"
 
 function readArgs(argv: string[]): {
     values: Map<string, string>
@@ -34,9 +35,10 @@ function usage(): string {
 Options:
   --repo <path>              Target repository checkout (default: GITHUB_WORKSPACE or cwd)
   --toolkit <path>           Margin toolkit checkout (default: this repository)
-  --source <path>            Docs root containing docs.json/mint.json, relative to --repo
+  --source <path>            Docs root containing migration config, relative to --repo
+  --platform <name>          auto, mintlify, or gitbook (default: auto)
   --target-path <path>       Repository-relative overlay target (default: detected docs root)
-  --branch <name>            Bot-owned margin/* branch (default: margin/mintlify-migration)
+  --branch <name>            Bot-owned margin/* branch (default: platform-specific margin/* branch)
   --base <branch>            Base branch for the pull request (default: GITHUB_REF_NAME or main)
   --no-pr                    Apply the overlay locally without branch/commit/PR operations
   --no-agent-context         Do not generate .cursorrules and reusable agent prompts
@@ -57,12 +59,41 @@ async function main(): Promise<void> {
     const baseBranch =
         values.get("base") ?? process.env.GITHUB_REF_NAME ?? "main"
 
+    const platform = values.get("platform") ?? "auto"
+    if (
+        platform !== "auto" &&
+        platform !== "mintlify" &&
+        platform !== "gitbook"
+    ) {
+        console.error(
+            `Invalid --platform "${platform}". Use auto, mintlify, or gitbook.`,
+        )
+        process.exitCode = 2
+        return
+    }
+
+    let defaultBranch = "margin/mintlify-migration"
+    if (!values.get("branch")) {
+        try {
+            const detected = await locateMigrationSource({
+                repositoryRoot,
+                sourcePath: values.get("source"),
+                platform,
+            })
+            if (detected.platform === "gitbook")
+                defaultBranch = "margin/gitbook-migration"
+        } catch {
+            // runMigrationBot reports the authoritative detection error.
+        }
+    }
+
     const result = await runMigrationBot({
         repositoryRoot,
         toolkitRoot: values.get("toolkit") ?? toolkitRoot,
         sourcePath: values.get("source"),
+        platform,
         targetPath: values.get("target-path") ?? "",
-        branch: values.get("branch") ?? "margin/mintlify-migration",
+        branch: values.get("branch") || defaultBranch,
         baseBranch,
         createPr: !flags.has("no-pr"),
         generateAgentContext: !flags.has("no-agent-context"),
@@ -79,7 +110,7 @@ main().catch(async (error) => {
     if (process.env.GITHUB_STEP_SUMMARY)
         await appendFile(
             process.env.GITHUB_STEP_SUMMARY,
-            `## Mintlify migration failed\n\n${message}\n`,
+            `## Migration failed\n\n${message}\n`,
             "utf8",
         )
     process.exitCode = error instanceof MigrationBotError ? error.exitCode : 1

@@ -50,6 +50,7 @@ export type MigrationPreview = {
     source: {
         path: string
         configFile: string | null
+        platform: "mintlify" | "gitbook" | null
         legacyMintJson: boolean
         ambiguous: boolean
     }
@@ -83,6 +84,7 @@ export type MigrationPreview = {
             "source-path": string
             "target-path": string
             "base-branch": string
+            platform?: "mintlify" | "gitbook"
         }
     }
 }
@@ -159,30 +161,64 @@ function assetLike(path: string): boolean {
     return /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|pdf|zip)$/i.test(path)
 }
 
-function sourceCandidates(entries: MigrationTreeEntry[]): string[] {
+type SourceCandidate = {
+    path: string
+    platform: "mintlify" | "gitbook"
+}
+
+function mintlifyConfigAt(names: Set<string>, prefix: string): boolean {
+    return names.has(`${prefix}docs.json`) || names.has(`${prefix}mint.json`)
+}
+
+function gitbookConfigAt(names: Set<string>, prefix: string): boolean {
+    return (
+        names.has(`${prefix}.gitbook.yaml`) ||
+        names.has(`${prefix}.gitbook.yml`) ||
+        names.has(`${prefix}SUMMARY.md`)
+    )
+}
+
+function sourceCandidates(entries: MigrationTreeEntry[]): SourceCandidate[] {
     const names = new Set(
         entries
             .filter((entry) => entry.type === "blob")
             .map((entry) => entry.path),
     )
-    if (names.has("docs.json")) return [""]
-    if (names.has("mint.json")) return [""]
-    const firstLevel = new Map<string, boolean>()
+    if (mintlifyConfigAt(names, "")) return [{ path: "", platform: "mintlify" }]
+    if (gitbookConfigAt(names, "")) return [{ path: "", platform: "gitbook" }]
+    const firstLevel = new Set<string>()
     for (const path of names) {
         const parts = path.split("/")
-        if (parts.length !== 2) continue
-        if (parts[1] === "docs.json" || parts[1] === "mint.json")
-            firstLevel.set(parts[0], true)
+        if (parts.length === 2) firstLevel.add(parts[0])
     }
-    return [...firstLevel.keys()].sort()
+    return [...firstLevel].sort().flatMap((path): SourceCandidate[] => {
+        const prefix = `${path}/`
+        if (mintlifyConfigAt(names, prefix))
+            return [{ path, platform: "mintlify" }]
+        if (gitbookConfigAt(names, prefix))
+            return [{ path, platform: "gitbook" }]
+        return []
+    })
 }
 
-function configFileIn(entries: MigrationTreeEntry[], sourcePath: string) {
+function configFileIn(
+    entries: MigrationTreeEntry[],
+    sourcePath: string,
+    platform: "mintlify" | "gitbook" | null,
+) {
     const prefix = sourcePath ? `${sourcePath}/` : ""
     if (entries.some((entry) => entry.path === `${prefix}docs.json`))
         return `${prefix}docs.json`
     if (entries.some((entry) => entry.path === `${prefix}mint.json`))
         return `${prefix}mint.json`
+    if (platform === "gitbook") {
+        if (entries.some((entry) => entry.path === `${prefix}.gitbook.yaml`))
+            return `${prefix}.gitbook.yaml`
+        if (entries.some((entry) => entry.path === `${prefix}.gitbook.yml`))
+            return `${prefix}.gitbook.yml`
+        if (entries.some((entry) => entry.path === `${prefix}SUMMARY.md`))
+            return `${prefix}SUMMARY.md`
+    }
     return null
 }
 
@@ -213,9 +249,11 @@ export function buildMigrationPreview(input: {
 }): MigrationPreview {
     const entries = input.entries.filter((entry) => entry.type === "blob")
     const candidates = sourceCandidates(entries)
-    const sourcePath = candidates.length === 1 ? candidates[0] : ""
+    const candidate = candidates.length === 1 ? candidates[0] : null
+    const sourcePath = candidate?.path ?? ""
+    const platform = candidate?.platform ?? null
     const ambiguous = candidates.length > 1
-    const configFile = configFileIn(entries, sourcePath)
+    const configFile = configFileIn(entries, sourcePath, platform)
     const legacyMintJson = configFile?.endsWith("mint.json") ?? false
     const prefix = sourcePath ? `${sourcePath}/` : ""
     const sourceEntries = entries.filter((entry) =>
@@ -246,7 +284,7 @@ export function buildMigrationPreview(input: {
             severity: "error",
             code: "config_missing",
             message:
-                "No docs.json or mint.json was found at the repository root or in exactly one first-level directory.",
+                "No Mintlify docs.json/mint.json or GitBook .gitbook.yaml/SUMMARY.md was found at the repository root or in exactly one first-level directory.",
         })
     }
     if (legacyMintJson) {
@@ -281,7 +319,7 @@ export function buildMigrationPreview(input: {
             message: `${largePages.length} pages exceed the large-page budget; the audit CLI reports the complete list.`,
         })
     }
-    if (!hasConfigDescription(input.config)) {
+    if (platform !== "gitbook" && !hasConfigDescription(input.config)) {
         findings.push({
             severity: "warning",
             code: "metadata_description_missing",
@@ -290,7 +328,7 @@ export function buildMigrationPreview(input: {
             path: configFile ?? undefined,
         })
     }
-    if (!hasNavigation(input.config)) {
+    if (platform !== "gitbook" && !hasNavigation(input.config)) {
         findings.push({
             severity: "warning",
             code: "navigation_missing",
@@ -320,8 +358,9 @@ export function buildMigrationPreview(input: {
     if (ambiguous) score -= 15
     score -= Math.min(30, largePages.length * 8)
     if (legacyMintJson) score -= 5
-    if (!hasConfigDescription(input.config)) score -= 6
-    if (!hasNavigation(input.config)) score -= 6
+    if (platform !== "gitbook" && !hasConfigDescription(input.config))
+        score -= 6
+    if (platform !== "gitbook" && !hasNavigation(input.config)) score -= 6
     if (input.truncated) score -= 5
     score = Math.max(0, Math.min(100, Math.round(score)))
 
@@ -338,17 +377,27 @@ export function buildMigrationPreview(input: {
         source: {
             path: sourcePath,
             configFile,
+            platform,
             legacyMintJson,
             ambiguous,
         },
         migration: {
             previewOnly: true,
             command:
-                "bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>",
+                platform === "gitbook"
+                    ? "bun run migrate:gitbook -- --source <dir> --out <dir> --json <report>"
+                    : "bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>",
             auditCommand:
                 "margin audit [docs-dir] [--format human|json] [--fail-under <0-100>]",
             transformations: [
-                `Copy the publishable documentation tree from ${prefix || "./"} without modifying the source repository`,
+                platform === "gitbook"
+                    ? "Convert SUMMARY.md navigation and GitBook markdown blocks to Margin navigation and MDX"
+                    : `Copy the publishable documentation tree from ${prefix || "./"} without modifying the source repository`,
+                ...(platform === "gitbook"
+                    ? [
+                          "Copy hidden .gitbook/assets files into visible asset paths",
+                      ]
+                    : []),
                 ...(legacyMintJson
                     ? ["Convert the lone legacy mint.json to docs.json"]
                     : []),
@@ -381,6 +430,7 @@ export function buildMigrationPreview(input: {
                 "source-path": "",
                 "target-path": "",
                 "base-branch": "",
+                ...(platform === "gitbook" ? { platform } : {}),
             },
         },
     }

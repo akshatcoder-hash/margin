@@ -29,6 +29,27 @@ describe("migration pipeline invocation and review report", () => {
         ])
     })
 
+    it("uses the GitBook migration CLI contract when detected", () => {
+        const command = buildMigrationCommand({
+            toolkitRoot: "/toolkit",
+            sourceRoot: "/repo",
+            outputRoot: "/tmp/out",
+            reportPath: "/tmp/report.json",
+            platform: "gitbook",
+        })
+        expect(command.args).toEqual([
+            "run",
+            "migrate:gitbook",
+            "--",
+            "--source",
+            "/repo",
+            "--out",
+            "/tmp/out",
+            "--json",
+            "/tmp/report.json",
+        ])
+    })
+
     it("accepts only bot-owned margin branches", () => {
         expect(() =>
             validateBotBranch("margin/mintlify-migration"),
@@ -110,5 +131,19 @@ describe("migration pipeline invocation and review report", () => {
         expect(body).toContain("Migration diagnostics")
         expect(body).toContain("`.cursorrules`")
         expect(body).toContain("Review checklist")
+    })
+
+    it("labels GitBook pull request output", () => {
+        const body = renderPullRequestBody({
+            sourceRoot: ".",
+            targetPath: "",
+            migrationCommand:
+                "bun run migrate:gitbook -- --source . --out out --json report.json",
+            report: summarizeMigrationReport({ warnings: [] }),
+            copiedFiles: ["docs.json"],
+            generatedFiles: [],
+            platform: "gitbook",
+        })
+        expect(body).toContain("## GitBook → Margin migration")
     })
 })

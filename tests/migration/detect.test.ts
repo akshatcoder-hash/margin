@@ -4,6 +4,7 @@ import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
     inspectMintlifySource,
+    locateMigrationSource,
     locateMintlifySource,
 } from "@/migration-bot/detect"
 
@@ -52,5 +53,40 @@ describe("Mintlify source detection", () => {
         await expect(
             locateMintlifySource({ repositoryRoot: repo }),
         ).rejects.toThrow("Multiple possible Mintlify documentation roots")
+    })
+})
+
+describe("cross-platform migration source detection", () => {
+    it("detects a configured GitBook content root while preserving the conversion root", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-detect-gitbook-"))
+        await mkdir(join(repo, "docs"), { recursive: true })
+        await writeFile(
+            join(repo, ".gitbook.yaml"),
+            "root: ./docs\nstructure:\n  readme: README.md\n  summary: SUMMARY.md\n",
+        )
+        await writeFile(join(repo, "docs", "README.md"), "# Home\n")
+        await writeFile(
+            join(repo, "docs", "SUMMARY.md"),
+            "* [Home](README.md)\n* [Guide](guide.md)\n",
+        )
+        await writeFile(join(repo, "docs", "guide.md"), "# Guide\n")
+
+        const source = await locateMigrationSource({ repositoryRoot: repo })
+        expect(source.platform).toBe("gitbook")
+        expect(source.migrationRoot).toBe(repo)
+        expect(source.contentRoot).toBe(join(repo, "docs"))
+    })
+
+    it("prefers Mintlify when both platform configs share one root", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-detect-both-"))
+        await writeFile(
+            join(repo, "docs.json"),
+            JSON.stringify({ name: "Docs" }),
+        )
+        await writeFile(join(repo, "SUMMARY.md"), "* [Home](index.md)\n")
+        await writeFile(join(repo, "index.md"), "# Home\n")
+
+        const source = await locateMigrationSource({ repositoryRoot: repo })
+        expect(source.platform).toBe("mintlify")
     })
 })

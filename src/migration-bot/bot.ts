@@ -10,7 +10,11 @@ import {
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { writeAgentContextFiles } from "../agent-context/generator.ts"
-import { locateMintlifySource, type MintlifySource } from "./detect.ts"
+import {
+    type DetectedMigrationSource,
+    locateMigrationSource,
+    type MigrationPlatformSelection,
+} from "./detect.ts"
 import {
     copyMigrationOverlay,
     listMigrationOverlayFiles,
@@ -18,6 +22,7 @@ import {
 } from "./overlay.ts"
 import {
     buildMigrationCommand,
+    migrationPlatformLabel,
     renderPullRequestBody,
     summarizeMigrationReport,
     validateBotBranch,
@@ -40,6 +45,7 @@ export type MigrationBotOptions = {
     repositoryRoot: string
     toolkitRoot: string
     sourcePath?: string
+    platform?: MigrationPlatformSelection
     targetPath: string
     branch: string
     baseBranch: string
@@ -449,11 +455,12 @@ export async function runMigrationBot(
         ).remoteBranchExisted
     }
 
-    let source: MintlifySource
+    let source: DetectedMigrationSource
     try {
-        source = await locateMintlifySource({
+        source = await locateMigrationSource({
             repositoryRoot,
             sourcePath: options.sourcePath,
+            platform: options.platform,
         })
     } catch (error) {
         throw new MigrationBotError(
@@ -463,7 +470,9 @@ export async function runMigrationBot(
     }
 
     const targetPath = normalizeTargetPath(
-        options.targetPath || relative(repositoryRoot, source.root) || ".",
+        options.targetPath ||
+            relative(repositoryRoot, source.contentRoot) ||
+            ".",
     )
 
     const temp = await mkdtemp(join(tmpdir(), "margin-migration-"))
@@ -474,9 +483,10 @@ export async function runMigrationBot(
     try {
         const migration = buildMigrationCommand({
             toolkitRoot,
-            sourceRoot: source.root,
+            sourceRoot: source.migrationRoot,
             outputRoot,
             reportPath,
+            platform: source.platform,
         })
         const converted = await exec({
             command: migration.command,
@@ -498,7 +508,7 @@ export async function runMigrationBot(
                 ? `\nReported errors:\n${report.errors.slice(0, 10).join("\n")}`
                 : `\nstderr:\n${converted.stderr.trim() || converted.stdout.trim()}`
             throw new MigrationBotError(
-                `Mintlify migration pipeline failed (exit ${converted.code}).${details}`,
+                `${migrationPlatformLabel(source.platform)} migration pipeline failed (exit ${converted.code}).${details}`,
                 3,
             )
         }
@@ -535,7 +545,8 @@ export async function runMigrationBot(
             repositoryRoot,
             targetPath,
         })
-        const relativeSource = relative(repositoryRoot, source.root) || "."
+        const relativeSource =
+            relative(repositoryRoot, source.contentRoot) || "."
         const body = renderPullRequestBody({
             sourceRoot: relativeSource,
             targetPath,
@@ -543,6 +554,7 @@ export async function runMigrationBot(
             report,
             copiedFiles,
             generatedFiles,
+            platform: source.platform,
         })
 
         if (!options.createPr) {
@@ -553,7 +565,7 @@ export async function runMigrationBot(
             })
             return {
                 status: "applied",
-                sourceRoot: source.root,
+                sourceRoot: source.contentRoot,
                 copiedFiles,
                 generatedFiles,
                 prUrl: null,
@@ -586,11 +598,11 @@ export async function runMigrationBot(
             })
             await writeStepSummary(
                 env,
-                "## Mintlify migration\n\nThe migration output is unchanged; the bot branch was synchronized with the base branch.",
+                "## Migration\n\nThe migration output is unchanged; the bot branch was synchronized with the base branch.",
             )
             return {
                 status: "up-to-date",
-                sourceRoot: source.root,
+                sourceRoot: source.contentRoot,
                 copiedFiles: [],
                 generatedFiles,
                 prUrl: existingPr?.url ?? null,
@@ -610,7 +622,7 @@ export async function runMigrationBot(
                 "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                 "commit",
                 "-m",
-                "docs: migrate Mintlify documentation to Margin",
+                `docs: migrate ${migrationPlatformLabel(source.platform)} documentation to Margin`,
             ]),
             "Committing migration output",
         )
@@ -622,7 +634,7 @@ export async function runMigrationBot(
             `Pushing migration branch ${options.branch}`,
         )
 
-        const title = "Migrate Mintlify documentation to Margin"
+        const title = `Migrate ${migrationPlatformLabel(source.platform)} documentation to Margin`
         const bodyPath = join(temp, "pull-request-body.md")
         await writeFile(bodyPath, body, "utf8")
         const pr = await upsertPullRequest({
@@ -643,7 +655,7 @@ export async function runMigrationBot(
         await writeStepSummary(env, body)
         return {
             status: pr.existed ? "pr-updated" : "pr-created",
-            sourceRoot: source.root,
+            sourceRoot: source.contentRoot,
             copiedFiles,
             generatedFiles,
             prUrl: pr.url,

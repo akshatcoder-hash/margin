@@ -96,6 +96,27 @@ describe("buildMigrationPreview", () => {
         ).toBe(true)
     })
 
+    it("detects a GitBook docs root and uses the GitBook CLI contract", () => {
+        const preview = buildMigrationPreview({
+            ref: { owner: "acme", repo: "docs" },
+            defaultBranch: "main",
+            entries: [
+                { path: ".gitbook.yaml", type: "blob", size: 100 },
+                { path: "SUMMARY.md", type: "blob", size: 100 },
+                { path: "README.md", type: "blob", size: 1000 },
+                { path: "guide.md", type: "blob", size: 1000 },
+            ],
+            config: null,
+        })
+
+        expect(preview.source.platform).toBe("gitbook")
+        expect(preview.source.configFile).toBe(".gitbook.yaml")
+        expect(preview.migration.command).toContain("migrate:gitbook")
+        expect(preview.workflow.dispatchInputs).toMatchObject({
+            platform: "gitbook",
+        })
+    })
+
     it("marks multiple first-level docs roots ambiguous", () => {
         const preview = buildMigrationPreview({
             ref: { owner: "acme", repo: "docs" },

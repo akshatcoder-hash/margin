@@ -1,15 +1,19 @@
-name: Migrate Mintlify docs to Margin
+name: Migrate docs to Margin
 
-# Copy this workflow into a Mintlify documentation repository. Pin the action
+# Copy this workflow into a Mintlify or GitBook documentation repository. Pin the action
 # ref to a Margin commit before relying on it in production.
 
 on:
   workflow_dispatch:
     inputs:
       source-path:
-        description: Docs root containing docs.json or mint.json; empty auto-detects
+        description: Docs root containing migration configuration; empty auto-detects
         required: false
         default: ""
+      platform:
+        description: Documentation platform to migrate; auto detects Mintlify first, then GitBook
+        required: false
+        default: auto
       target-path:
         description: Repository-relative overlay target; empty uses the detected docs root
         required: false
@@ -63,6 +67,7 @@ jobs:
         uses: maniculehq/margin/actions/mintlify-migration@main
         with:
           source-path: ${{ inputs['source-path'] }}
+          platform: ${{ inputs['platform'] }}
           target-path: ${{ inputs['target-path'] }}
           base-branch: ${{ inputs['base-branch'] || github.event.repository.default_branch }}
 

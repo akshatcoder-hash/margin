@@ -27,6 +27,7 @@ const dispatchBodySchema = z.object({
     sourcePath: z.string().default(""),
     targetPath: z.string().default(""),
     baseBranch: z.string().default(""),
+    platform: z.enum(["mintlify", "gitbook"]).optional(),
 })
 const repoResponseSchema = z.object({
     default_branch: z.string().min(1),
@@ -134,6 +135,9 @@ export const Route = createFileRoute("/api/migrate/dispatch")({
                                 "source-path": parsedBody.data.sourcePath,
                                 "target-path": parsedBody.data.targetPath,
                                 "base-branch": parsedBody.data.baseBranch,
+                                ...(parsedBody.data.platform
+                                    ? { platform: parsedBody.data.platform }
+                                    : {}),
                             },
                         },
                     })

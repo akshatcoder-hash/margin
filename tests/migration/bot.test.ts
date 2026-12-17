@@ -155,6 +155,48 @@ describe("migration bot orchestration", () => {
         ).resolves.toContain("Fake Docs")
     })
 
+    it("auto-detects GitBook and invokes the GitBook pipeline for the config root", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-bot-gitbook-"))
+        await mkdir(join(repo, "docs"), { recursive: true })
+        await writeFile(
+            join(repo, ".gitbook.yaml"),
+            "root: ./docs\nstructure:\n  readme: README.md\n  summary: SUMMARY.md\n",
+        )
+        await writeFile(join(repo, "docs", "README.md"), "# Home\n")
+        await writeFile(
+            join(repo, "docs", "SUMMARY.md"),
+            "* [Home](README.md)\n",
+        )
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: "",
+            branch: "margin/mintlify-migration",
+            baseBranch: "main",
+            createPr: true,
+            generateAgentContext: false,
+            exec: fakeExec(calls),
+        })
+
+        expect(migration.status).toBe("pr-created")
+        const migrationCall = calls.find((call) =>
+            call.startsWith("bun run migrate:gitbook"),
+        )
+        expect(migrationCall).toContain(`--source ${repo}`)
+        expect(migrationCall).not.toContain(`--source ${join(repo, "docs")}`)
+        expect(calls.some((call) => call.includes("migrate:mintlify"))).toBe(
+            false,
+        )
+        expect(
+            calls.some((call) =>
+                call.includes("docs: migrate GitBook documentation to Margin"),
+            ),
+        ).toBe(true)
+        expect(migration.sourceRoot).toBe(join(repo, "docs"))
+    })
+
     it("updates the existing bot branch and pull request idempotently", async () => {
         const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
         await writeFile(

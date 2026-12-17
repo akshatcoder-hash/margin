@@ -100,6 +100,12 @@ export function summarizeMigrationReport(
     }
 }
 
+export function migrationPlatformLabel(
+    platform: "mintlify" | "gitbook",
+): string {
+    return platform === "gitbook" ? "GitBook" : "Mintlify"
+}
+
 /** The cross-session migration pipeline contract. The bot invokes it as an
  * external command and never reimplements conversion behavior. */
 export function buildMigrationCommand(input: {
@@ -107,10 +113,12 @@ export function buildMigrationCommand(input: {
     sourceRoot: string
     outputRoot: string
     reportPath: string
+    platform?: "mintlify" | "gitbook"
 }): MigrationCommand {
+    const platform = input.platform ?? "mintlify"
     const args = [
         "run",
-        "migrate:mintlify",
+        platform === "gitbook" ? "migrate:gitbook" : "migrate:mintlify",
         "--",
         "--source",
         input.sourceRoot,
@@ -153,10 +161,13 @@ export function renderPullRequestBody(input: {
     report: MigrationReportSummary
     copiedFiles: string[]
     generatedFiles: string[]
+    platform?: "mintlify" | "gitbook"
 }): string {
     const target = input.targetPath || "."
+    const platform = input.platform ?? "mintlify"
+    const label = migrationPlatformLabel(platform)
     return [
-        "## Mintlify → Margin migration",
+        `## ${label} → Margin migration`,
         "",
         "This pull request was opened by the Margin migration workflow. It is reviewable output only: the workflow does not auto-merge and does not rewrite the source branch directly.",
         "",

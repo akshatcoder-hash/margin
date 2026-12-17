@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { errorCode } from "../lib/error-code.ts"
+import { type GitBookSource, inspectGitBookSource } from "../migrate/gitbook.ts"
 
 export type MintlifySource = {
     root: string
@@ -178,6 +179,125 @@ export async function locateMintlifySource(input: {
     throw new Error(
         `Multiple possible Mintlify documentation roots found: ${matches
             .map((match) => match.root)
+            .join(", ")}. Pass --source explicitly.`,
+    )
+}
+
+export type MigrationPlatform = "mintlify" | "gitbook"
+export type MigrationPlatformSelection = MigrationPlatform | "auto"
+
+export type DetectedMigrationSource =
+    | (MintlifySource & {
+          platform: "mintlify"
+          migrationRoot: string
+          contentRoot: string
+      })
+    | {
+          platform: "gitbook"
+          root: string
+          migrationRoot: string
+          contentRoot: string
+          configFile: string
+          configPath: string | null
+          pageCount: number
+          reasons: string[]
+          warnings: string[]
+      }
+
+function detectedMintlify(source: MintlifySource): DetectedMigrationSource {
+    return {
+        platform: "mintlify",
+        migrationRoot: source.root,
+        contentRoot: source.root,
+        ...source,
+    }
+}
+
+function detectedGitBook(source: GitBookSource): DetectedMigrationSource {
+    return {
+        platform: "gitbook",
+        root: source.contentRoot,
+        migrationRoot: source.root,
+        contentRoot: source.contentRoot,
+        configFile: source.configFile,
+        configPath: source.configPath,
+        pageCount: source.pageCount,
+        reasons: source.reasons,
+        warnings: source.warnings,
+    }
+}
+
+/** Inspect one candidate root for either supported migration source. A
+ * docs.json/mint.json wins when both systems are present because that file is
+ * already Margin-compatible input; otherwise GitBook markers are considered. */
+export async function inspectMigrationSource(
+    root: string,
+): Promise<DetectedMigrationSource | null> {
+    const mintlify = await inspectMintlifySource(root)
+    if (mintlify) return detectedMintlify(mintlify)
+    const gitbook = await inspectGitBookSource(root)
+    return gitbook ? detectedGitBook(gitbook) : null
+}
+
+function platformLabel(platform: MigrationPlatformSelection): string {
+    return platform === "auto" ? "Mintlify or GitBook" : platform
+}
+
+/**
+ * Locate a supported docs root without walking dependency or hidden trees.
+ * The repository root wins when it is a source; otherwise exactly one
+ * first-level candidate may match. Ambiguity is an operator error, not a guess.
+ */
+export async function locateMigrationSource(input: {
+    repositoryRoot: string
+    sourcePath?: string
+    platform?: MigrationPlatformSelection
+}): Promise<DetectedMigrationSource> {
+    const platform = input.platform ?? "auto"
+    const repositoryRoot = resolve(input.repositoryRoot)
+    const inspect = async (candidate: string) => {
+        if (platform === "mintlify") {
+            const mintlify = await inspectMintlifySource(candidate)
+            return mintlify ? detectedMintlify(mintlify) : null
+        }
+        if (platform === "gitbook") {
+            const gitbook = await inspectGitBookSource(candidate)
+            return gitbook ? detectedGitBook(gitbook) : null
+        }
+        return inspectMigrationSource(candidate)
+    }
+
+    if (input.sourcePath) {
+        const explicit = resolve(repositoryRoot, input.sourcePath)
+        const inside = relative(repositoryRoot, explicit)
+        if (inside === ".." || inside.startsWith("../") || isAbsolute(inside))
+            throw new Error(
+                `Source path must stay inside the target repository: ${input.sourcePath}`,
+            )
+        const source = await inspect(explicit)
+        if (!source)
+            throw new Error(
+                `No ${platformLabel(platform)} documentation source found at ${explicit}.`,
+            )
+        return source
+    }
+
+    const rootSource = await inspect(repositoryRoot)
+    if (rootSource) return rootSource
+
+    const matches: DetectedMigrationSource[] = []
+    for (const candidate of await firstLevelDirectories(repositoryRoot)) {
+        const source = await inspect(candidate)
+        if (source) matches.push(source)
+    }
+    if (matches.length === 1) return matches[0]
+    if (matches.length === 0)
+        throw new Error(
+            `No ${platformLabel(platform)} documentation source found in ${repositoryRoot} or its first-level documentation directories.`,
+        )
+    throw new Error(
+        `Multiple possible documentation roots found: ${matches
+            .map((match) => match.migrationRoot)
             .join(", ")}. Pass --source explicitly.`,
     )
 }

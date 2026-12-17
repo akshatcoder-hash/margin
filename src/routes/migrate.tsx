@@ -54,7 +54,7 @@ export const Route = createFileRoute("/migrate")({
             {
                 name: "description",
                 content:
-                    "Preview a Mintlify documentation migration and dispatch the repository's Margin migration workflow.",
+                    "Preview a Mintlify or GitBook documentation migration and dispatch the repository's Margin migration workflow.",
             },
         ],
     }),
@@ -159,6 +159,9 @@ function MigratePage() {
                         sourcePath: "",
                         targetPath: "",
                         baseBranch: "",
+                        ...(previewState.preview.source.platform
+                            ? { platform: previewState.preview.source.platform }
+                            : {}),
                     }),
                 },
             )
@@ -253,7 +256,7 @@ function MigratePage() {
             <section className="mx-auto grid max-w-6xl gap-10 px-5 py-12 md:grid-cols-[minmax(0,1.05fr)_minmax(320px,0.95fr)] md:py-20">
                 <div>
                     <h1 className="max-w-2xl text-balance font-semibold text-4xl tracking-[-0.03em] md:text-6xl">
-                        Move Mintlify docs to Margin in one click.
+                        Move docs to Margin in one click.
                     </h1>
                     <p className="mt-5 max-w-2xl text-fd-muted-foreground text-lg leading-8">
                         Paste a GitHub repository. Margin inspects the docs
@@ -427,6 +430,10 @@ function EmptyPanel({ loading }: { loading: boolean }) {
                 </div>
                 <code className="block overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
                     bun run migrate:mintlify -- --source &lt;dir&gt; --out
+                    &lt;dir&gt; --json &lt;report&gt;
+                </code>
+                <code className="block overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
+                    bun run migrate:gitbook -- --source &lt;dir&gt; --out
                     &lt;dir&gt; --json &lt;report&gt;
                 </code>
                 <code className="block overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">

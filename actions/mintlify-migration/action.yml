@@ -1,11 +1,15 @@
-name: Mintlify to Margin migration
-description: Detect a Mintlify docs tree, run Margin's migration pipeline, and open or update a reviewable pull request.
+name: Docs to Margin migration
+description: Detect a Mintlify or GitBook docs tree, run Margin's migration pipeline, and open or update a reviewable pull request.
 
 inputs:
   source-path:
-    description: Repository-relative docs root containing docs.json or mint.json. Empty means auto-detect the root or one first-level docs directory.
+    description: Repository-relative docs root containing migration configuration. Empty means auto-detect the root or one first-level docs directory.
     required: false
     default: ""
+  platform:
+    description: Documentation platform to migrate. auto detects Mintlify first, then GitBook.
+    required: false
+    default: auto
   target-path:
     description: Repository-relative directory that receives the migration overlay. Empty means the detected docs root. The output is overlaid non-destructively; files absent from conversion output are not deleted.
     required: false
@@ -15,9 +19,9 @@ inputs:
     required: false
     default: ""
   branch:
-    description: Bot-owned migration branch. Must start with margin/ so user branches cannot be reset.
+    description: Bot-owned migration branch. Must start with margin/ so user branches cannot be reset. Empty chooses a platform-specific margin/* branch.
     required: false
-    default: margin/mintlify-migration
+    default: ""
   generate-agent-context:
     description: Generate .cursorrules and reusable agent prompts in the migration output.
     required: false
@@ -76,6 +80,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         INPUT_SOURCE_PATH: ${{ inputs.source-path }}
         INPUT_TARGET_PATH: ${{ inputs.target-path }}
+        INPUT_PLATFORM: ${{ inputs.platform }}
         INPUT_BASE_BRANCH: ${{ inputs.base-branch }}
         INPUT_BRANCH: ${{ inputs.branch }}
         INPUT_GENERATE_AGENT_CONTEXT: ${{ inputs.generate-agent-context }}
@@ -87,10 +92,15 @@ runs:
           --repo "$GITHUB_WORKSPACE"
           --toolkit "$toolkit"
           --target-path "$INPUT_TARGET_PATH"
-          --branch "$INPUT_BRANCH"
         )
+        if [[ -n "$INPUT_BRANCH" ]]; then
+          args+=(--branch "$INPUT_BRANCH")
+        fi
         if [[ -n "$INPUT_SOURCE_PATH" ]]; then
           args+=(--source "$INPUT_SOURCE_PATH")
+        fi
+        if [[ "$INPUT_PLATFORM" != "auto" ]]; then
+          args+=(--platform "$INPUT_PLATFORM")
         fi
         if [[ -n "$INPUT_BASE_BRANCH" ]]; then
           args+=(--base "$INPUT_BASE_BRANCH")

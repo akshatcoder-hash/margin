@@ -42,6 +42,7 @@ export const migrationViolationSchema = z.object({
 export const migrationReportSchema = z.object({
     version: z.literal(1),
     status: z.enum(["passed", "failed"]),
+    platform: z.enum(["mintlify", "gitbook"]).optional(),
     source: z.string(),
     out: z.string(),
     generatedAt: z.string(),
@@ -458,6 +459,7 @@ export async function migrateMintlify(
         return migrationReportSchema.parse({
             version: 1,
             status: "failed",
+            platform: "mintlify",
             source,
             out,
             generatedAt,
@@ -475,6 +477,7 @@ export async function migrateMintlify(
     return migrationReportSchema.parse({
         version: 1,
         status: "passed",
+        platform: "mintlify",
         source,
         out,
         generatedAt,

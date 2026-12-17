@@ -385,7 +385,14 @@ export async function buildMcpServer(request: Request): Promise<McpServer> {
                     isError: true,
                 }
             }
-            return textResult(await getLLMText(found.ctx, found.page))
+            return textResult(
+                await getLLMText(
+                    found.ctx,
+                    found.page,
+                    undefined,
+                    siteUrlFromRequest(request),
+                ),
+            )
         }),
     )
 
@@ -625,7 +632,12 @@ export async function buildMcpServer(request: Request): Promise<McpServer> {
                     {
                         uri: uri.href,
                         mimeType: "text/markdown",
-                        text: await getLLMText(scoped, page),
+                        text: await getLLMText(
+                            scoped,
+                            page,
+                            undefined,
+                            siteUrlFromRequest(request),
+                        ),
                     },
                 ],
             }

@@ -287,6 +287,7 @@ export async function getLLMText(
     ctx: DocsContext,
     page: DocPage,
     preloadedBody?: string,
+    linkBase: string = basePath(),
 ): Promise<string> {
     const body = preloadedBody ?? (await resolveAgentText(page))
     const pointer = externalPointer(page)
@@ -295,11 +296,13 @@ export async function getLLMText(
     const pointerLine = pointer
         ? `This page points to an external site: <${pointer}>\n\n`
         : ""
-    // Stored links are root-relative; under a base path they get it here.
+    // Stored links are root-relative; the serving surface prefixes them
+    // with the site's public root (or only its base path where no request
+    // root is available).
     const base = basePath()
     return `# ${page.data.pageTitle} (${withBase(page.url, base)})\n\n${withBaseInMarkdown(
         `${pointerLine}${signalsBlock(ctx, page, body)}${body}${siteInstructionsBlock(ctx)}`,
-        base,
+        linkBase,
     )}`
 }
 
@@ -634,8 +637,9 @@ export function buildLlmsFull(
     ctx: DocsContext,
     maxChars: number = agentConfig.llmsFull.maxChars,
     prefix: string[] = [],
+    linkBase: string = basePath(),
 ): LlmsFullJob {
-    const key = `${ctx.site.id}:${ctx.versionId ?? "none"}:${ctx.activeLocale ?? ""}:${ctx.activeVersion(prefix) ?? ""}:${prefix.join("/")}:${maxChars}:${basePath()}`
+    const key = `${ctx.site.id}:${ctx.versionId ?? "none"}:${ctx.activeLocale ?? ""}:${ctx.activeVersion(prefix) ?? ""}:${prefix.join("/")}:${maxChars}:${linkBase}`
     let cached = llmsFullCache.get(key)
     if (!cached) {
         // Changelog / Update pages LAST: they are the longest, least
@@ -662,7 +666,7 @@ export function buildLlmsFull(
                         throw new Error(
                             `no agent markdown for ${page.data.sourcePath}`,
                         )
-                    yield await getLLMText(ctx, page, body)
+                    yield await getLLMText(ctx, page, body, linkBase)
                 }
             }
         })()

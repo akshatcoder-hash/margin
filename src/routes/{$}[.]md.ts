@@ -177,7 +177,7 @@ export async function getDocsMarkdown(input: {
             (settings.indexPreamble
                 ? indexPreamble(ctx, siteUrl, page, slugs)
                 : "") +
-            (await getLLMText(ctx, page)),
+            (await getLLMText(ctx, page, undefined, siteUrl)),
         { headers },
     )
 }

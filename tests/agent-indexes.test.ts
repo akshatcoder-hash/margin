@@ -39,7 +39,12 @@ const pages = [
         title: "Zeta first",
         lastModified: new Date("2026-10-01T00:00:00.000Z"),
     },
-    { path: "alpha.mdx", servedUrl: "/alpha", title: "Alpha second" },
+    {
+        path: "alpha.mdx",
+        servedUrl: "/alpha",
+        title: "Alpha second",
+        markdown: "# Alpha second\n\nContinue to [the notes](/notes).\n",
+    },
     {
         path: "notes.mdx",
         servedUrl: "/notes",
@@ -275,7 +280,7 @@ describe.skipIf(!hasDocsDb)("agent indexes", () => {
                     title: page.title,
                     frontmatter: page.frontmatter ?? {},
                     source: `# ${page.title}\n`,
-                    processedMarkdown: `# ${page.title}\n`,
+                    processedMarkdown: page.markdown ?? `# ${page.title}\n`,
                     hast: { type: "root", children: [] },
                     structuredData: {
                         headings: [],
@@ -462,6 +467,16 @@ describe.skipIf(!hasDocsDb)("agent indexes", () => {
         expect((await closest(`/${"q".repeat(256)}/notes`))[0]).not.toBe(
             "/notes",
         )
+    })
+
+    test("the .md twin emits absolute markdown links", async () => {
+        const response = await getDocsMarkdown({
+            request: requestFor(hostname, "/alpha.md"),
+            params: { _splat: "alpha" },
+        })
+        const body = await response.text()
+        expect(body).toContain(`[the notes](http://${hostname}/notes)`)
+        expect(body).not.toContain("[the notes](/notes)")
     })
 
     test("MCP read_page follows a configured redirect", async () => {

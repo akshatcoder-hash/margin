@@ -110,9 +110,14 @@ describe("mid-document frontmatter warning", () => {
         },
     )
 
-    it.each(["\n", "\r\n"])(
-        "ignores frontmatter examples inside backtick and tilde fences with %j line endings",
-        async (newline) => {
+    it.each([
+        ["\n", false],
+        ["\r\n", false],
+        ["\n", true],
+        ["\r\n", true],
+    ] as const)(
+        "ignores fenced frontmatter with newline %j and CodeGroup %s",
+        async (newline, grouped) => {
             const compiled = await compileDocs([
                 {
                     path: "docs.json",
@@ -130,6 +135,7 @@ describe("mid-document frontmatter warning", () => {
                         "title: Page",
                         "---",
                         "",
+                        grouped ? "<CodeGroup>" : "",
                         "```mdx",
                         "---",
                         "title: Example",
@@ -141,6 +147,7 @@ describe("mid-document frontmatter warning", () => {
                         "title: Example",
                         "---",
                         "~~~",
+                        grouped ? "</CodeGroup>" : "",
                         "",
                     ].join(newline),
                 },
@@ -153,4 +160,36 @@ describe("mid-document frontmatter warning", () => {
             expect(suspects).toEqual([])
         },
     )
+
+    it("still warns about a real paste after a CodeGroup", async () => {
+        const compiled = await compileDocs([
+            {
+                path: "docs.json",
+                kind: "text",
+                content: JSON.stringify({
+                    name: "Frontmatter",
+                    navigation: { pages: ["page"] },
+                }),
+            },
+            {
+                path: "page.mdx",
+                kind: "text",
+                content: [
+                    "<CodeGroup>",
+                    "```yaml",
+                    "example: true",
+                    "```",
+                    "</CodeGroup>",
+                    "",
+                    "---",
+                    "title: Stray",
+                    "---",
+                ].join("\n"),
+            },
+        ])
+        if (!compiled.ok) throw new Error(JSON.stringify(compiled.violations))
+        expect(
+            compiled.diagnostics.filter((d) => d.code === "content_suspect"),
+        ).toHaveLength(1)
+    })
 })

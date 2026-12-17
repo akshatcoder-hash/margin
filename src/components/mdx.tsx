@@ -731,22 +731,22 @@ function ParamField({
                     the type sits in the gray chip (we had it reversed). */}
                 <code className="font-mono font-semibold text-fd-primary text-sm">
                     {paramName}
-                </code>
+                </code>{" "}
                 {type ? (
                     <span className="rounded bg-fd-muted px-1.5 py-0.5 font-mono text-fd-muted-foreground text-xs">
                         {type}
                     </span>
-                ) : null}
+                ) : null}{" "}
                 {defaultValue !== undefined && defaultValue !== null ? (
                     <span className="font-mono text-fd-muted-foreground text-xs">
                         default: {String(defaultValue)}
                     </span>
-                ) : null}
+                ) : null}{" "}
                 {required !== undefined && required !== false ? (
                     <span className="font-medium text-red-600 text-xs dark:text-red-400">
                         required
                     </span>
-                ) : null}
+                ) : null}{" "}
                 {deprecated !== undefined && deprecated !== false ? (
                     <span className="font-medium text-amber-600 text-xs dark:text-amber-400">
                         deprecated
@@ -856,17 +856,18 @@ function Update({
                         <span className="whitespace-nowrap rounded-lg bg-fd-primary/10 px-2 py-1 font-medium text-fd-primary text-sm">
                             {label ?? date}
                         </span>
-                    ) : null}
+                    ) : null}{" "}
                     {description ? (
                         <span className="font-medium text-fd-muted-foreground text-xs">
                             {description}
                         </span>
-                    ) : null}
-                    {parsedTags.map((tag) => (
+                    ) : null}{" "}
+                    {parsedTags.map((tag, index) => (
                         <span
                             key={tag}
                             className="text-fd-muted-foreground text-xs"
                         >
+                            {index > 0 ? " " : null}
                             {tag}
                         </span>
                     ))}
@@ -1438,6 +1439,7 @@ function Prompt({
             <div
                 id={labelId}
                 className="text-fd-muted-foreground"
+                data-markdown-ignore="true"
                 data-component-part="prompt-description"
             >
                 {description ?? "Prompt"}
@@ -1482,6 +1484,7 @@ function Prompt({
                     // empty live region, so it takes no space.
                     targets.length === 0 && !failed && "sr-only",
                 )}
+                data-markdown-ignore="true"
                 data-component-part="prompt-actions-wrapper"
             >
                 {targets.length > 0 ? (

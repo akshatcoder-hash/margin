@@ -53,4 +53,21 @@ describe("MDX Prompt server render", () => {
             'data-component-part="prompt-action-copy-button"',
         )
     })
+
+    it("marks human-only prompt controls as markdown-ignored", () => {
+        const html = renderToStaticMarkup(
+            <Prompt description="Ask an agent" actions={["copy", "cursor"]}>
+                Fix the build
+            </Prompt>,
+        )
+        expect(html).toContain(
+            'data-markdown-ignore="true" data-component-part="prompt-description"',
+        )
+        expect(html).toContain(
+            'data-markdown-ignore="true" data-component-part="prompt-actions-wrapper"',
+        )
+        expect(html).not.toContain(
+            'data-markdown-ignore="true" data-component-part="prompt-body"',
+        )
+    })
 })

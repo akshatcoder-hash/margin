@@ -18,7 +18,7 @@ import { replaceSource } from "fumadocs-core/mdx-plugins/stringifier"
 import type { TOCItemType } from "fumadocs-core/toc"
 import type { Element as HastElement, Root as HastRoot } from "hast"
 import ignore from "ignore"
-import type { Nodes, Parents, Root, RootContent } from "mdast"
+import type { Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast"
 import { type MdxJsxTextElement, mdxJsxToMarkdown } from "mdast-util-mdx-jsx"
 import { phrasing } from "mdast-util-phrasing"
 import { type Handle, toMarkdown } from "mdast-util-to-markdown"
@@ -1071,6 +1071,247 @@ function serializeAgentMdxJsx(
           )
 }
 
+type AgentJsxElement = Extract<
+    Nodes,
+    { type: "mdxJsxFlowElement" | "mdxJsxTextElement" }
+>
+
+function staticExpressionValue(
+    value: Extract<
+        AgentJsxElement["attributes"][number],
+        { type: "mdxJsxAttribute" }
+    >["value"],
+): unknown {
+    if (typeof value !== "object" || value === null) return undefined
+    const statement = value.data?.estree?.body[0]
+    if (statement?.type !== "ExpressionStatement") return undefined
+    const evaluated = evaluateStaticMdxExpression(statement.expression)
+    return evaluated.ok ? evaluated.value : undefined
+}
+
+function jsxStaticAttribute(element: AgentJsxElement, name: string): unknown {
+    for (const attribute of element.attributes) {
+        if (attribute.type !== "mdxJsxAttribute" || attribute.name !== name)
+            continue
+        if (typeof attribute.value === "string") return attribute.value
+        if (attribute.value === null || attribute.value === undefined)
+            return true
+        return staticExpressionValue(attribute.value)
+    }
+    return undefined
+}
+
+function jsxStringAttribute(
+    element: AgentJsxElement,
+    name: string,
+): string | null {
+    const value = jsxStaticAttribute(element, name)
+    return typeof value === "string" && value.length > 0 ? value : null
+}
+
+function trimBoundaryWhitespace(
+    children: PhrasingContent[],
+): PhrasingContent[] {
+    const trimmed = [...children]
+    for (;;) {
+        const first = trimmed[0]
+        if (first?.type !== "text" || first.value.trim().length > 0) break
+        trimmed.shift()
+    }
+    for (;;) {
+        const last = trimmed.at(-1)
+        if (last?.type !== "text" || last.value.trim().length > 0) break
+        trimmed.pop()
+    }
+    return trimmed
+}
+
+function flowChildren(children: readonly RootContent[]): RootContent[] {
+    const output: RootContent[] = []
+    let inline: PhrasingContent[] = []
+    const flush = () => {
+        const content = trimBoundaryWhitespace(inline)
+        inline = []
+        if (content.length > 0)
+            output.push({ type: "paragraph", children: content })
+    }
+    for (const child of children) {
+        if (phrasing(child)) {
+            inline.push(child)
+            continue
+        }
+        flush()
+        output.push(child)
+    }
+    flush()
+    return output
+}
+
+function paragraphText(value: string): RootContent {
+    return {
+        type: "paragraph",
+        children: [{ type: "text", value }],
+    }
+}
+
+function strongParagraph(value: string): RootContent {
+    return {
+        type: "paragraph",
+        children: [
+            {
+                type: "strong",
+                children: [{ type: "text", value }],
+            },
+        ],
+    }
+}
+
+function serializeComponentFlow(
+    children: RootContent[],
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+): string {
+    return state.containerFlow({ type: "root", children }, info)
+}
+
+function titledComponentChildren(
+    node: AgentJsxElement,
+    attribute = "title",
+): RootContent[] {
+    const title = jsxStringAttribute(node, attribute)
+    return [
+        ...(title ? [strongParagraph(title)] : []),
+        ...flowChildren(node.children),
+    ]
+}
+
+function serializeTitledComponent(
+    node: AgentJsxElement,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+    attribute = "title",
+): string {
+    return serializeComponentFlow(
+        titledComponentChildren(node, attribute),
+        state,
+        info,
+    )
+}
+
+function serializeNamedChildren(
+    node: AgentJsxElement,
+    name: string,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+): string {
+    const children = node.children.flatMap((child) =>
+        (child.type === "mdxJsxFlowElement" ||
+            child.type === "mdxJsxTextElement") &&
+        child.name === name
+            ? titledComponentChildren(child)
+            : flowChildren([child]),
+    )
+    return serializeComponentFlow(children, state, info)
+}
+
+function serializeCard(
+    node: AgentJsxElement,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+): string {
+    const title = jsxStringAttribute(node, "title")
+    const href = jsxStringAttribute(node, "href")
+    const description = jsxStringAttribute(node, "description")
+    const heading: RootContent[] = []
+    if (title) {
+        const label: PhrasingContent = {
+            type: "strong",
+            children: [{ type: "text", value: title }],
+        }
+        heading.push({
+            type: "paragraph",
+            children: [
+                href
+                    ? {
+                          type: "link",
+                          url: href,
+                          children: [label],
+                      }
+                    : label,
+            ],
+        })
+    }
+    if (description) heading.push(paragraphText(description))
+    return serializeComponentFlow(
+        [...heading, ...flowChildren(node.children)],
+        state,
+        info,
+    )
+}
+
+function serializeParamField(
+    node: AgentJsxElement,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+): string {
+    const name = ["path", "query", "body", "header", "name"]
+        .map((attribute) => jsxStringAttribute(node, attribute))
+        .find((value) => value !== null)
+    const type = jsxStringAttribute(node, "type")
+    const flagValue = (name: string) => {
+        const value = jsxStaticAttribute(node, name)
+        return value !== undefined && value !== false ? name : null
+    }
+    const defaultValue = jsxStaticAttribute(node, "default")
+    const flags = [flagValue("required"), flagValue("deprecated")].filter(
+        (value): value is string => value !== null,
+    )
+    const metadata = [
+        name ? `\`${name}\`` : null,
+        type ? `\`${type}\`` : null,
+        defaultValue !== undefined && defaultValue !== null
+            ? `default: ${String(defaultValue)}`
+            : null,
+        ...flags,
+    ]
+        .filter((value): value is string => value !== null)
+        .join(" ")
+    return serializeComponentFlow(
+        [
+            ...(metadata ? [paragraphText(metadata)] : []),
+            ...flowChildren(node.children),
+        ],
+        state,
+        info,
+    )
+}
+
+function serializeUpdate(
+    node: AgentJsxElement,
+    state: Parameters<Handle>[2],
+    info: Parameters<Handle>[3],
+): string {
+    const tagsValue = jsxStaticAttribute(node, "tags")
+    const tags = Array.isArray(tagsValue)
+        ? tagsValue.filter((tag): tag is string => typeof tag === "string")
+        : []
+    const metadata = [
+        jsxStringAttribute(node, "label") ?? jsxStringAttribute(node, "date"),
+        jsxStringAttribute(node, "description"),
+        ...tags,
+    ]
+        .filter((value): value is string => value !== null)
+        .join(" ")
+    return serializeComponentFlow(
+        [
+            ...(metadata ? [strongParagraph(metadata)] : []),
+            ...flowChildren(node.children),
+        ],
+        state,
+        info,
+    )
+}
+
 function stringifyAgentMdxJsx(
     node: Nodes,
     parent: Parents | undefined,
@@ -1096,6 +1337,25 @@ function stringifyAgentMdxJsx(
         return serializeAgentMdxJsx(node, parent, state, info) ?? ""
     if (node.name === "ViewGroup" || node.name === "View")
         return state.containerFlow(node, info)
+    if (node.name === "Steps")
+        return serializeNamedChildren(node, "Step", state, info)
+    if (node.name === "Tabs")
+        return serializeNamedChildren(node, "Tab", state, info)
+    if (
+        node.name === "CardGroup" ||
+        node.name === "Columns" ||
+        node.name === "AccordionGroup" ||
+        node.name === "Prompt"
+    )
+        return serializeComponentFlow(flowChildren(node.children), state, info)
+    if (node.name === "Step" || node.name === "Tab")
+        return serializeTitledComponent(node, state, info)
+    if (node.name === "Accordion" || node.name === "Expandable")
+        return serializeTitledComponent(node, state, info)
+    if (node.name === "Card") return serializeCard(node, state, info)
+    if (node.name === "ParamField" || node.name === "ResponseField")
+        return serializeParamField(node, state, info)
+    if (node.name === "Update") return serializeUpdate(node, state, info)
     // remarkCodeTab's generated tab shell is UI chrome: emit only the fences,
     // carrying the tab label back as a `title=` (remarkCodeGroupTabs moved it
     // to `tab=`, which remarkCodeTab consumed) so ```bash title="curl"```
@@ -4163,7 +4423,6 @@ export async function compileDocs(
                     // and Tailwind's `--tw-*` property polyfills do not
                     // round-trip through the JS AST.
                     visitor: {
-                        // biome-ignore lint/correctness/noComponentHookFactories: a Lightning CSS visitor, not a component.
                         Selector: (selector) => [
                             {
                                 type: "pseudo-class",

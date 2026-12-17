@@ -49,19 +49,57 @@ describe.concurrent("agent markdown fidelity", () => {
     it("keeps boolean props on API field components", async () => {
         const page = await compileOne(
             [
-                '<ParamField path="project_id" type="string" required>The project.</ParamField>',
+                '<ParamField path="project_id" type="string" required default="none">The project.</ParamField>',
                 "",
                 '<ParamField body="decrypt" type="boolean" deprecated>No effect.</ParamField>',
                 "",
             ].join("\n"),
         )
         const markdown = page.processedMarkdown ?? ""
-        expect(markdown).toContain(
-            '<ParamField path="project_id" type="string" required>The project.</ParamField>',
+        expect(markdown).not.toContain("<ParamField")
+        expect(markdown).toContain("project_id")
+        expect(markdown).toContain("required")
+        expect(markdown).toContain("decrypt")
+        expect(markdown).toContain("deprecated")
+        expect(markdown).toContain("The project.")
+        expect(markdown).toContain("No effect.")
+    })
+
+    it("serializes component structure and visible metadata as markdown", async () => {
+        const page = await compileOne(
+            [
+                "<Steps>",
+                '  <Step title="Create a file">Write the file.</Step>',
+                "</Steps>",
+                "",
+                '<Tabs><Tab title="Local">Run locally.</Tab></Tabs>',
+                "",
+                '<Card title="Deploy" href="/deploy" description="Publish the site.">Read the deploy guide.</Card>',
+                "",
+                '<ParamField path="project_id" type="string" required default="none">The project.</ParamField>',
+                "",
+                '<Update label="October 28, 2026" description="v2.4.0">Shipped the release.</Update>',
+                "",
+            ].join("\n"),
         )
-        expect(markdown).toContain(
-            '<ParamField body="decrypt" type="boolean" deprecated>No effect.</ParamField>',
+        const markdown = page.processedMarkdown ?? ""
+        expect(markdown).not.toMatch(
+            /<\/?(Steps|Step|Tabs|Tab|Card|ParamField|Update)\b/,
         )
+        expect(markdown).toContain("Create a file")
+        expect(markdown).toContain("Write the file.")
+        expect(markdown).toContain("Local")
+        expect(markdown).toContain("Run locally.")
+        expect(markdown).toContain("Deploy")
+        expect(markdown).toContain("(/deploy)")
+        expect(markdown).toContain("Publish the site.")
+        expect(markdown).toContain("project_id")
+        expect(markdown).toContain("string")
+        expect(markdown).toContain("required")
+        expect(markdown).toContain("default: none")
+        expect(markdown).toContain("October 28, 2026")
+        expect(markdown).toContain("v2.4.0")
+        expect(markdown).toContain("Shipped the release.")
     })
 
     it("substitutes declared docs variables inside code fences and inline code", async () => {

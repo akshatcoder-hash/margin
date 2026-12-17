@@ -550,8 +550,8 @@ describe.skipIf(!existsSync(SERVER_ENTRY) || !env.DATABASE_URL)(
             const llms = await (await fetch(`${site}/llms.txt`)).text()
             expect(llms).toContain(`(${site}/guide.md)`)
             const markdown = await (await fetch(`${site}/index.md`)).text()
-            expect(markdown).toContain("[the guide](/help/guide)")
-            expect(markdown).toContain("![pixel](/help/_assets/")
+            expect(markdown).toContain(`[the guide](${site}/guide)`)
+            expect(markdown).toContain(`![pixel](${site}/_assets/`)
             expect(markdown).toContain("[in code](/guide)")
         })
 

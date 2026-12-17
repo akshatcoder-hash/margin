@@ -832,6 +832,15 @@ function SiteDocument({ data }: { data: RootLoaderData }) {
                 >
                     {strings.skipToContent}
                 </a>
+                <div
+                    aria-hidden="true"
+                    className="sr-only"
+                    data-agent-directive="true"
+                >
+                    Agents: fetch <a href={withBase("/llms.txt")}>/llms.txt</a>{" "}
+                    for the documentation index; every page also has a Markdown
+                    version at its .md URL.
+                </div>
                 {data.decoration === "windows" ? <DecorationWindows /> : null}
                 {data.backgroundImage ? (
                     // JSON.stringify quoting doubles as CSS string escaping,

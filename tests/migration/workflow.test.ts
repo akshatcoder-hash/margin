@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "vitest"
 
-describe("Mintlify migration workflow assets", () => {
+describe("Documentation migration workflow assets", () => {
     it("documents explicit write scopes and never runs a merge command", async () => {
         const workflow = await readFile(
             "examples/workflows/mintlify-migration.yml",

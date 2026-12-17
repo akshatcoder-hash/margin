@@ -3,7 +3,9 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
+    inspectDocusaurusSource,
     inspectMintlifySource,
+    locateMigrationSource,
     locateMintlifySource,
 } from "@/migration-bot/detect"
 
@@ -52,5 +54,25 @@ describe("Mintlify source detection", () => {
         await expect(
             locateMintlifySource({ repositoryRoot: repo }),
         ).rejects.toThrow("Multiple possible Mintlify documentation roots")
+    })
+})
+
+describe("Docusaurus source detection", () => {
+    it("detects a Docusaurus config and docs pages without evaluating JavaScript", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-docusaurus-detect-"))
+        await mkdir(join(repo, "docs"), { recursive: true })
+        await writeFile(
+            join(repo, "docusaurus.config.js"),
+            'throw new Error("must not execute")\n',
+        )
+        await writeFile(join(repo, "docs", "index.md"), "# Home\n")
+
+        const source = await inspectDocusaurusSource(repo)
+        expect(source?.platform).toBe("docusaurus")
+        expect(source?.configFile).toBe("docusaurus.config.js")
+        expect(source?.pageCount).toBe(1)
+
+        const detected = await locateMigrationSource({ repositoryRoot: repo })
+        expect(detected.platform).toBe("docusaurus")
     })
 })

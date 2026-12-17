@@ -49,6 +49,7 @@ export type MigrationPreview = {
     }
     source: {
         path: string
+        platform: "mintlify" | "docusaurus" | null
         configFile: string | null
         legacyMintJson: boolean
         ambiguous: boolean
@@ -159,31 +160,62 @@ function assetLike(path: string): boolean {
     return /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|pdf|zip)$/i.test(path)
 }
 
+const DOCUSAURUS_CONFIG_NAMES = new Set([
+    "docusaurus.config.js",
+    "docusaurus.config.mjs",
+    "docusaurus.config.ts",
+    "docusaurus.config.cjs",
+])
+
+function isSourceConfigName(name: string): boolean {
+    return (
+        name === "docs.json" ||
+        name === "mint.json" ||
+        DOCUSAURUS_CONFIG_NAMES.has(name)
+    )
+}
+
 function sourceCandidates(entries: MigrationTreeEntry[]): string[] {
     const names = new Set(
         entries
             .filter((entry) => entry.type === "blob")
             .map((entry) => entry.path),
     )
-    if (names.has("docs.json")) return [""]
-    if (names.has("mint.json")) return [""]
+    for (const path of names) {
+        if (!path.includes("/") && isSourceConfigName(path)) return [""]
+    }
     const firstLevel = new Map<string, boolean>()
     for (const path of names) {
         const parts = path.split("/")
         if (parts.length !== 2) continue
-        if (parts[1] === "docs.json" || parts[1] === "mint.json")
-            firstLevel.set(parts[0], true)
+        if (isSourceConfigName(parts[1])) firstLevel.set(parts[0], true)
     }
     return [...firstLevel.keys()].sort()
 }
 
 function configFileIn(entries: MigrationTreeEntry[], sourcePath: string) {
     const prefix = sourcePath ? `${sourcePath}/` : ""
-    if (entries.some((entry) => entry.path === `${prefix}docs.json`))
-        return `${prefix}docs.json`
-    if (entries.some((entry) => entry.path === `${prefix}mint.json`))
-        return `${prefix}mint.json`
+    const priority = [
+        "docs.json",
+        "mint.json",
+        "docusaurus.config.js",
+        "docusaurus.config.mjs",
+        "docusaurus.config.ts",
+        "docusaurus.config.cjs",
+    ]
+    for (const name of priority)
+        if (entries.some((entry) => entry.path === `${prefix}${name}`))
+            return `${prefix}${name}`
     return null
+}
+
+function platformForConfigFile(
+    configFile: string | null,
+): "mintlify" | "docusaurus" | null {
+    if (!configFile) return null
+    return /(^|\/)docusaurus\.config\.(js|mjs|ts|cjs)$/.test(configFile)
+        ? "docusaurus"
+        : "mintlify"
 }
 
 function hasConfigDescription(config: unknown): boolean {
@@ -191,6 +223,13 @@ function hasConfigDescription(config: unknown): boolean {
         description: optional(string().check(minLength(1))),
     }).safeParse(config)
     return Boolean(parsed.success && parsed.data.description)
+}
+
+function hasConfigTagline(config: unknown): boolean {
+    const parsed = object({
+        tagline: optional(string().check(minLength(1))),
+    }).safeParse(config)
+    return Boolean(parsed.success && parsed.data.tagline)
 }
 
 function hasNavigation(config: unknown): boolean {
@@ -216,10 +255,21 @@ export function buildMigrationPreview(input: {
     const sourcePath = candidates.length === 1 ? candidates[0] : ""
     const ambiguous = candidates.length > 1
     const configFile = configFileIn(entries, sourcePath)
+    const platform = platformForConfigFile(configFile)
     const legacyMintJson = configFile?.endsWith("mint.json") ?? false
     const prefix = sourcePath ? `${sourcePath}/` : ""
-    const sourceEntries = entries.filter((entry) =>
-        inDirectory(entry.path, sourcePath),
+    const docusaurusDocsRoot = `${prefix}docs`
+    const contentRoot =
+        platform === "docusaurus" &&
+        entries.some((entry) => entry.path.startsWith(`${docusaurusDocsRoot}/`))
+            ? docusaurusDocsRoot
+            : sourcePath
+    const docusaurusStaticRoot = `${prefix}static`
+    const sourceEntries = entries.filter(
+        (entry) =>
+            inDirectory(entry.path, contentRoot) ||
+            (platform === "docusaurus" &&
+                inDirectory(entry.path, docusaurusStaticRoot)),
     )
     const pages = sourceEntries.filter((entry) => pageLike(entry.path))
     const assets = sourceEntries.filter((entry) => assetLike(entry.path))
@@ -246,7 +296,7 @@ export function buildMigrationPreview(input: {
             severity: "error",
             code: "config_missing",
             message:
-                "No docs.json or mint.json was found at the repository root or in exactly one first-level directory.",
+                "No docs.json, mint.json, or docusaurus.config.* file was found at the repository root or in exactly one first-level directory.",
         })
     }
     if (legacyMintJson) {
@@ -281,7 +331,11 @@ export function buildMigrationPreview(input: {
             message: `${largePages.length} pages exceed the large-page budget; the audit CLI reports the complete list.`,
         })
     }
-    if (!hasConfigDescription(input.config)) {
+    const configHasDescription =
+        platform === "docusaurus"
+            ? hasConfigTagline(input.config)
+            : hasConfigDescription(input.config)
+    if (!configHasDescription) {
         findings.push({
             severity: "warning",
             code: "metadata_description_missing",
@@ -290,7 +344,13 @@ export function buildMigrationPreview(input: {
             path: configFile ?? undefined,
         })
     }
-    if (!hasNavigation(input.config)) {
+    const configHasNavigation =
+        platform === "docusaurus"
+            ? entries.some((entry) =>
+                  /(^|\/)sidebars\.(js|ts|mjs|cjs)$/.test(entry.path),
+              )
+            : hasNavigation(input.config)
+    if (!configHasNavigation) {
         findings.push({
             severity: "warning",
             code: "navigation_missing",
@@ -320,8 +380,8 @@ export function buildMigrationPreview(input: {
     if (ambiguous) score -= 15
     score -= Math.min(30, largePages.length * 8)
     if (legacyMintJson) score -= 5
-    if (!hasConfigDescription(input.config)) score -= 6
-    if (!hasNavigation(input.config)) score -= 6
+    if (!configHasDescription) score -= 6
+    if (!configHasNavigation) score -= 6
     if (input.truncated) score -= 5
     score = Math.max(0, Math.min(100, Math.round(score)))
 
@@ -337,6 +397,7 @@ export function buildMigrationPreview(input: {
         },
         source: {
             path: sourcePath,
+            platform,
             configFile,
             legacyMintJson,
             ambiguous,
@@ -344,13 +405,22 @@ export function buildMigrationPreview(input: {
         migration: {
             previewOnly: true,
             command:
-                "bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>",
+                platform === "docusaurus"
+                    ? "bun run migrate:docusaurus -- --source <dir> --out <dir> --json <report>"
+                    : "bun run migrate:mintlify -- --source <dir> --out <dir> --json <report>",
             auditCommand:
                 "margin audit [docs-dir] [--format human|json] [--fail-under <0-100>]",
             transformations: [
-                `Copy the publishable documentation tree from ${prefix || "./"} without modifying the source repository`,
+                platform === "docusaurus"
+                    ? `Convert Docusaurus Markdown, sidebars, config, and static assets from ${contentRoot || "./"} without modifying the source repository`
+                    : `Copy the publishable documentation tree from ${prefix || "./"} without modifying the source repository`,
                 ...(legacyMintJson
                     ? ["Convert the lone legacy mint.json to docs.json"]
+                    : []),
+                ...(platform === "docusaurus"
+                    ? [
+                          "Convert Docusaurus admonitions, tabs, links, slugs, and redirects to Margin equivalents",
+                      ]
                     : []),
                 "Validate the converted tree with Margin's compileDocs ingest compiler",
                 "Write a versioned migration report for the pull request summary",

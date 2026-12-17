@@ -109,6 +109,36 @@ function fakeExec(
 }
 
 describe("migration bot orchestration", () => {
+    it("selects the Docusaurus migration command for a Docusaurus source", async () => {
+        const repo = await mkdtemp(join(tmpdir(), "margin-docusaurus-bot-"))
+        await mkdir(join(repo, "docs"), { recursive: true })
+        await writeFile(
+            join(repo, "docusaurus.config.js"),
+            "module.exports = {}\n",
+        )
+        await writeFile(join(repo, "docs", "index.md"), "# Home\n")
+        const calls: string[] = []
+
+        const migration = await runMigrationBot({
+            repositoryRoot: repo,
+            toolkitRoot: "/toolkit",
+            targetPath: ".",
+            branch: "margin/docusaurus-migration",
+            baseBranch: "main",
+            createPr: false,
+            generateAgentContext: false,
+            exec: fakeExec(calls),
+        })
+
+        expect(migration.status).toBe("applied")
+        expect(
+            calls.some((call) => call.startsWith("bun run migrate:docusaurus")),
+        ).toBe(true)
+        expect(
+            calls.some((call) => call.startsWith("bun run migrate:mintlify")),
+        ).toBe(false)
+    })
+
     it("invokes the external pipeline, overlays output, and upserts a PR", async () => {
         const repo = await mkdtemp(join(tmpdir(), "margin-bot-repo-"))
         await writeFile(

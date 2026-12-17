@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { writeAgentContextFiles } from "../agent-context/generator.ts"
-import { locateMintlifySource, type MintlifySource } from "./detect.ts"
+import { locateMigrationSource, type MigrationSource } from "./detect.ts"
 import {
     copyMigrationOverlay,
     listMigrationOverlayFiles,
@@ -449,9 +449,9 @@ export async function runMigrationBot(
         ).remoteBranchExisted
     }
 
-    let source: MintlifySource
+    let source: MigrationSource
     try {
-        source = await locateMintlifySource({
+        source = await locateMigrationSource({
             repositoryRoot,
             sourcePath: options.sourcePath,
         })
@@ -471,12 +471,16 @@ export async function runMigrationBot(
     const reportPath = join(temp, "migration-report.json")
     await mkdir(outputRoot, { recursive: true })
 
+    const platformLabel =
+        source.platform === "docusaurus" ? "Docusaurus" : "Mintlify"
+
     try {
         const migration = buildMigrationCommand({
             toolkitRoot,
             sourceRoot: source.root,
             outputRoot,
             reportPath,
+            platform: source.platform,
         })
         const converted = await exec({
             command: migration.command,
@@ -498,7 +502,7 @@ export async function runMigrationBot(
                 ? `\nReported errors:\n${report.errors.slice(0, 10).join("\n")}`
                 : `\nstderr:\n${converted.stderr.trim() || converted.stdout.trim()}`
             throw new MigrationBotError(
-                `Mintlify migration pipeline failed (exit ${converted.code}).${details}`,
+                `Migration pipeline failed (exit ${converted.code}).${details}`,
                 3,
             )
         }
@@ -586,7 +590,7 @@ export async function runMigrationBot(
             })
             await writeStepSummary(
                 env,
-                "## Mintlify migration\n\nThe migration output is unchanged; the bot branch was synchronized with the base branch.",
+                `## Migration\n\nThe migration output is unchanged; the bot branch was synchronized with the base branch.`,
             )
             return {
                 status: "up-to-date",
@@ -610,7 +614,7 @@ export async function runMigrationBot(
                 "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                 "commit",
                 "-m",
-                "docs: migrate Mintlify documentation to Margin",
+                `docs: migrate ${platformLabel} documentation to Margin`,
             ]),
             "Committing migration output",
         )
@@ -622,7 +626,7 @@ export async function runMigrationBot(
             `Pushing migration branch ${options.branch}`,
         )
 
-        const title = "Migrate Mintlify documentation to Margin"
+        const title = `Migrate ${platformLabel} documentation to Margin`
         const bodyPath = join(temp, "pull-request-body.md")
         await writeFile(bodyPath, body, "utf8")
         const pr = await upsertPullRequest({

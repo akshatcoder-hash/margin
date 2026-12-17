@@ -1,9 +1,9 @@
-name: Mintlify to Margin migration
-description: Detect a Mintlify docs tree, run Margin's migration pipeline, and open or update a reviewable pull request.
+name: Documentation to Margin migration
+description: Detect a Mintlify or Docusaurus docs tree, run Margin's migration pipeline, and open or update a reviewable pull request.
 
 inputs:
   source-path:
-    description: Repository-relative docs root containing docs.json or mint.json. Empty means auto-detect the root or one first-level docs directory.
+    description: Repository-relative docs root containing docs.json, mint.json, or docusaurus.config.*. Empty means auto-detect the root or one first-level docs directory.
     required: false
     default: ""
   target-path:

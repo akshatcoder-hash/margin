@@ -107,10 +107,13 @@ export function buildMigrationCommand(input: {
     sourceRoot: string
     outputRoot: string
     reportPath: string
+    platform?: "mintlify" | "docusaurus"
 }): MigrationCommand {
     const args = [
         "run",
-        "migrate:mintlify",
+        input.platform === "docusaurus"
+            ? "migrate:docusaurus"
+            : "migrate:mintlify",
         "--",
         "--source",
         input.sourceRoot,
@@ -156,7 +159,7 @@ export function renderPullRequestBody(input: {
 }): string {
     const target = input.targetPath || "."
     return [
-        "## Mintlify → Margin migration",
+        "## Documentation migration to Margin",
         "",
         "This pull request was opened by the Margin migration workflow. It is reviewable output only: the workflow does not auto-merge and does not rewrite the source branch directly.",
         "",

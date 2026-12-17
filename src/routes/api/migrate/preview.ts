@@ -13,6 +13,7 @@ import {
     parseGitHubRepoInput,
     treeEntrySchema,
 } from "@/lib/migrate-one-click"
+import { readStaticExportedObject } from "@/migrate/static-js-object"
 
 function json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body, null, 2), {
@@ -54,7 +55,8 @@ async function fetchConfig(input: {
         (entry) =>
             entry.path === "docs.json" ||
             entry.path === "mint.json" ||
-            /^[^/]+\/(docs|mint)\.json$/.test(entry.path),
+            /^[^/]+\/(docs|mint)\.json$/.test(entry.path) ||
+            /^([^/]+\/)?docusaurus\.config\.(js|mjs|ts|cjs)$/.test(entry.path),
     )
     if (!config) return null
     const data = await githubApi({
@@ -67,9 +69,10 @@ async function fetchConfig(input: {
     const parsed = contentResponseSchema.safeParse(data)
     if (!parsed.success || parsed.data.encoding !== "base64") return null
     try {
-        return JSON.parse(
-            Buffer.from(parsed.data.content, "base64").toString("utf8"),
-        )
+        const text = Buffer.from(parsed.data.content, "base64").toString("utf8")
+        if (/docusaurus\.config\.(js|mjs|ts|cjs)$/.test(config.path))
+            return readStaticExportedObject(text, ["config"])
+        return JSON.parse(text)
     } catch {
         return null
     }

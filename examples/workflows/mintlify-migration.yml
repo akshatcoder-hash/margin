@@ -1,6 +1,6 @@
-name: Migrate Mintlify docs to Margin
+name: Migrate docs to Margin
 
-# Copy this workflow into a Mintlify documentation repository. Pin the action
+# Copy this workflow into a Mintlify or Docusaurus documentation repository. Pin the action
 # ref to a Margin commit before relying on it in production.
 
 on:

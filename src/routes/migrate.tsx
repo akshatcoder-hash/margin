@@ -54,7 +54,7 @@ export const Route = createFileRoute("/migrate")({
             {
                 name: "description",
                 content:
-                    "Preview a Mintlify documentation migration and dispatch the repository's Margin migration workflow.",
+                    "Preview a Mintlify or Docusaurus documentation migration and dispatch the repository's Margin migration workflow.",
             },
         ],
     }),
@@ -253,7 +253,7 @@ function MigratePage() {
             <section className="mx-auto grid max-w-6xl gap-10 px-5 py-12 md:grid-cols-[minmax(0,1.05fr)_minmax(320px,0.95fr)] md:py-20">
                 <div>
                     <h1 className="max-w-2xl text-balance font-semibold text-4xl tracking-[-0.03em] md:text-6xl">
-                        Move Mintlify docs to Margin in one click.
+                        Move Mintlify or Docusaurus docs to Margin in one click.
                     </h1>
                     <p className="mt-5 max-w-2xl text-fd-muted-foreground text-lg leading-8">
                         Paste a GitHub repository. Margin inspects the docs
@@ -426,8 +426,8 @@ function EmptyPanel({ loading }: { loading: boolean }) {
                     <span className="h-px flex-1 bg-fd-border" />
                 </div>
                 <code className="block overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
-                    bun run migrate:mintlify -- --source &lt;dir&gt; --out
-                    &lt;dir&gt; --json &lt;report&gt;
+                    bun run migrate:&lt;platform&gt; -- --source &lt;dir&gt;
+                    --out &lt;dir&gt; --json &lt;report&gt;
                 </code>
                 <code className="block overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
                     margin audit [docs-dir] --format json
@@ -454,6 +454,8 @@ function PreviewPanel({
         `/api/migrate/auth/login?repo=${encodeURIComponent(repoSlug)}`,
         base,
     )
+    const platformLabel =
+        preview.source.platform === "docusaurus" ? "Docusaurus" : "Mintlify"
     const scoreTone =
         preview.audit.score >= 80
             ? "text-emerald-600 dark:text-emerald-300"
@@ -476,6 +478,7 @@ function PreviewPanel({
                         {preview.source.path || "repository root"}
                     </div>
                     <div className="mt-1 text-fd-muted-foreground text-sm">
+                        {preview.source.platform ? `${platformLabel} · ` : ""}
                         {preview.source.configFile ?? "no docs config detected"}
                     </div>
                 </div>

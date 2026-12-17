@@ -1,8 +1,9 @@
-import { readdir, readFile } from "node:fs/promises"
+import { readdir, readFile, stat } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { errorCode } from "../lib/error-code.ts"
 
 export type MintlifySource = {
+    platform: "mintlify"
     root: string
     configFile: "docs.json" | "mint.json"
     configPath: string
@@ -11,6 +12,18 @@ export type MintlifySource = {
     reasons: string[]
     warnings: string[]
 }
+
+export type DocusaurusSource = {
+    platform: "docusaurus"
+    root: string
+    configFile: string
+    configPath: string
+    pageCount: number
+    reasons: string[]
+    warnings: string[]
+}
+
+export type MigrationSource = MintlifySource | DocusaurusSource
 
 const CONFIG_FILES = ["docs.json", "mint.json"] as const
 const MINTLIFY_KEYS = [
@@ -104,6 +117,7 @@ export async function inspectMintlifySource(
         )
 
     return {
+        platform: "mintlify",
         root: absoluteRoot,
         configFile,
         configPath,
@@ -177,6 +191,115 @@ export async function locateMintlifySource(input: {
         )
     throw new Error(
         `Multiple possible Mintlify documentation roots found: ${matches
+            .map((match) => match.root)
+            .join(", ")}. Pass --source explicitly.`,
+    )
+}
+
+const DOCUSAURUS_CONFIG_FILES = [
+    "docusaurus.config.js",
+    "docusaurus.config.mjs",
+    "docusaurus.config.ts",
+    "docusaurus.config.cjs",
+] as const
+
+/** Inspect one candidate Docusaurus site root. Detection is deliberately
+ * shallow: conversion performs the authoritative config/static analysis. */
+export async function inspectDocusaurusSource(
+    root: string,
+): Promise<DocusaurusSource | null> {
+    const absoluteRoot = resolve(root)
+    let configFile: string | null = null
+    for (const file of DOCUSAURUS_CONFIG_FILES) {
+        if (await fileExists(join(absoluteRoot, file))) {
+            configFile = file
+            break
+        }
+    }
+    if (!configFile) return null
+
+    const docsRoot = join(absoluteRoot, "docs")
+    const docsInfo = await stat(docsRoot).catch(() => null)
+    const pageCount = docsInfo?.isDirectory()
+        ? await countDocumentationPages(docsRoot)
+        : 0
+    const warnings: string[] = []
+    if (pageCount === 0)
+        warnings.push(
+            "No Markdown or MDX pages were found under docs/; the migration pipeline will decide whether a custom docs path is valid.",
+        )
+    return {
+        platform: "docusaurus",
+        root: absoluteRoot,
+        configFile,
+        configPath: join(absoluteRoot, configFile),
+        pageCount,
+        reasons: [
+            `${configFile} is present`,
+            ...(pageCount > 0
+                ? [
+                      `${pageCount} Markdown/MDX page${pageCount === 1 ? "" : "s"} found under docs/`,
+                  ]
+                : []),
+        ],
+        warnings,
+    }
+}
+
+async function candidateDirectories(repositoryRoot: string): Promise<string[]> {
+    return [repositoryRoot, ...(await firstLevelDirectories(repositoryRoot))]
+}
+
+/**
+ * Locate either supported documentation source. Explicit paths fail when no
+ * platform recognizes them; implicit detection requires exactly one match so
+ * the bot never guesses between platforms or first-level sites.
+ */
+export async function locateMigrationSource(input: {
+    repositoryRoot: string
+    sourcePath?: string
+}): Promise<MigrationSource> {
+    const repositoryRoot = resolve(input.repositoryRoot)
+    if (input.sourcePath) {
+        const explicit = resolve(repositoryRoot, input.sourcePath)
+        const inside = relative(repositoryRoot, explicit)
+        if (inside === ".." || inside.startsWith("../") || isAbsolute(inside))
+            throw new Error(
+                `Source path must stay inside the target repository: ${input.sourcePath}`,
+            )
+        const [mintlify, docusaurus] = await Promise.all([
+            inspectMintlifySource(explicit),
+            inspectDocusaurusSource(explicit),
+        ])
+        const matches = [mintlify, docusaurus].filter(
+            (source): source is MigrationSource => source !== null,
+        )
+        if (matches.length === 1) return matches[0]
+        if (matches.length > 1)
+            throw new Error(
+                `Both Mintlify and Docusaurus configuration were found at ${explicit}. Pass an explicit source path containing only one documentation platform.`,
+            )
+        throw new Error(
+            `No supported documentation configuration (docs.json, mint.json, or docusaurus.config.*) found at ${explicit}.`,
+        )
+    }
+
+    const matches: MigrationSource[] = []
+    for (const candidate of await candidateDirectories(repositoryRoot)) {
+        const [mintlify, docusaurus] = await Promise.all([
+            inspectMintlifySource(candidate),
+            inspectDocusaurusSource(candidate),
+        ])
+        if (mintlify) matches.push(mintlify)
+        if (docusaurus) matches.push(docusaurus)
+    }
+    if (matches.length === 1) return matches[0]
+    if (matches.length === 0)
+        throw new Error(
+            `No supported documentation configuration (docs.json, mint.json, or docusaurus.config.*) found in ${repositoryRoot} or its first-level documentation directories.`,
+        )
+    throw new Error(
+        `Multiple possible documentation roots found: ${matches
             .map((match) => match.root)
             .join(", ")}. Pass --source explicitly.`,
     )

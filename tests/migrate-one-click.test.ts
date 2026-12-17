@@ -114,6 +114,31 @@ describe("buildMigrationPreview", () => {
             ),
         ).toBe(true)
     })
+
+    it("detects Docusaurus and previews the Docusaurus migration command", () => {
+        const preview = buildMigrationPreview({
+            ref: { owner: "acme", repo: "docs" },
+            defaultBranch: "main",
+            entries: [
+                { path: "docusaurus.config.js", type: "blob", size: 500 },
+                { path: "docs/index.md", type: "blob", size: 1000 },
+                { path: "static/img/logo.png", type: "blob", size: 500 },
+                { path: "src/unrelated.md", type: "blob", size: 1000 },
+            ],
+            config: { title: "Acme", tagline: "Acme docs" },
+        })
+
+        expect(preview.source.platform).toBe("docusaurus")
+        expect(preview.source.configFile).toBe("docusaurus.config.js")
+        expect(preview.migration.command).toContain("migrate:docusaurus")
+        expect(preview.migration.files.pages).toBe(1)
+        expect(preview.migration.files.assets).toBe(1)
+        expect(
+            preview.migration.transformations.some((step) =>
+                step.includes("admonitions"),
+            ),
+        ).toBe(true)
+    })
 })
 
 describe("badge snippets and fixture", () => {

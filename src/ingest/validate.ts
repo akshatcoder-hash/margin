@@ -34,9 +34,10 @@ function allowedMembersOf(rootName: string): readonly string[] {
 }
 
 /**
- * Deny intrinsic elements that execute code or load foreign documents. Inline
- * SVG is allowed, but script, foreignObject, and SMIL elements remain blocked
- * because their attributes can smuggle executable links past URL checks.
+ * Deny intrinsic elements that execute code, load foreign documents, or cannot
+ * round-trip safely through server snapshot serialization. Inline SVG is
+ * allowed, but script, foreignObject, and SMIL elements remain blocked because
+ * their attributes can smuggle executable links past URL checks.
  */
 export const DENIED_INTRINSICS: ReadonlySet<string> = new Set([
     "script",
@@ -49,6 +50,10 @@ export const DENIED_INTRINSICS: ReadonlySet<string> = new Set([
     "frame",
     "frameset",
     "noscript",
+    "xmp",
+    "noembed",
+    "noframes",
+    "plaintext",
     "foreignobject",
     "animate",
     "set",

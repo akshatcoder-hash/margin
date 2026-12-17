@@ -549,7 +549,10 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                     fragment: true,
                     verbose: true,
                 })
-                const clean = <T extends RootContent>(nodes: T[]): T[] =>
+                const clean = <T extends RootContent>(
+                    nodes: T[],
+                    sourceHtml: string,
+                ): T[] =>
                     nodes.filter((node) => {
                         if (node.type !== "element") return true
                         const tag = node.tagName.toLowerCase()
@@ -615,7 +618,7 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                             const source =
                                 span?.start.offset !== undefined &&
                                 span.end.offset !== undefined
-                                    ? html.slice(
+                                    ? sourceHtml.slice(
                                           span.start.offset,
                                           span.end.offset,
                                       )
@@ -654,13 +657,22 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                                 delete node.properties[key]
                             else node.properties[key] = list
                         }
-                        node.children = clean(node.children)
+                        node.children = clean(node.children, sourceHtml)
                         if (node.content)
-                            node.content.children = clean(node.content.children)
+                            node.content.children = clean(
+                                node.content.children,
+                                sourceHtml,
+                            )
                         return true
                     })
-                tree.children = clean(tree.children)
-                result = { ok: true, html: toHtml(tree) }
+                tree.children = clean(tree.children, html)
+                const serialized = toHtml(tree)
+                const reparsed = fromHtml(serialized, {
+                    fragment: true,
+                    verbose: true,
+                })
+                reparsed.children = clean(reparsed.children, serialized)
+                result = { ok: true, html: toHtml(reparsed) }
             } catch (error) {
                 result = {
                     ok: false,

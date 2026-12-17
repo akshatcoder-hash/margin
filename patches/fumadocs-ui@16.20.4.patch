@@ -11,7 +11,6 @@ index 42d7a7d..5e0067f 100644
  	useOnChange(pathname, () => {
  		if (closeOnRedirect.current) setOpen(false);
  		closeOnRedirect.current = true;
-
 diff --git a/dist/layouts/docs/client.js b/dist/layouts/docs/client.js
 index 1cfaa79..2d788d1 100644
 --- a/dist/layouts/docs/client.js

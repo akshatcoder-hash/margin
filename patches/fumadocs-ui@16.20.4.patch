@@ -11,3 +11,23 @@ index 42d7a7d..5e0067f 100644
  	useOnChange(pathname, () => {
  		if (closeOnRedirect.current) setOpen(false);
  		closeOnRedirect.current = true;
+
+diff --git a/dist/layouts/docs/client.js b/dist/layouts/docs/client.js
+index 1cfaa79..2d788d1 100644
+--- a/dist/layouts/docs/client.js
++++ b/dist/layouts/docs/client.js
+@@ -63,13 +63,13 @@
+ 					...containerProps,
+ 					children: [
+ 						/* @__PURE__ */ jsx(SkipToContent, {}),
++						children,
+ 						navEnabled && /* @__PURE__ */ jsx(slots.header, {}),
+ 						sidebarEnabled && /* @__PURE__ */ jsx(slots.sidebar.root, { ...sidebarProps }),
+ 						tabMode === "top" && tabs.length > 0 && /* @__PURE__ */ jsx(LayoutTabs, {
+ 							tabs,
+ 							className: "z-10 bg-fd-background border-b px-6 pt-3 xl:px-8 max-md:hidden"
+ 						}),
+-						children,
+ 						aiChat?.panel && /* @__PURE__ */ jsx(AIChatPanel, {
+ 							open: aiChat.open,
+ 							className: "[grid-area:toc] justify-self-end xl:sticky xl:top-(--fd-docs-row-1) xl:h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1))] xl:border-s",

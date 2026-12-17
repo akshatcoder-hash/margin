@@ -28,6 +28,7 @@ describe.skipIf(!runnable)("docs chrome layout", () => {
             "gantt-tabs",
             "code-wrap",
             "luma",
+            "mintlify-verbatim",
         ]) {
             const probe = createServer()
             await new Promise<void>((resolve) =>
@@ -72,6 +73,22 @@ describe.skipIf(!runnable)("docs chrome layout", () => {
     afterAll(async () => {
         await browser?.close()
         for (const { child } of servers.values()) child.kill("SIGTERM")
+    })
+
+    it("places page content before sidebar markup", async () => {
+        const html = await (
+            await fetch(
+                `${servers.get("mintlify-verbatim")?.baseUrl}/v1/overview`,
+            )
+        ).text()
+        const documentHtml = html
+            .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+            .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+        const content = documentHtml.indexOf('<main id="nd-page"')
+        const sidebar = documentHtml.indexOf('id="nd-sidebar"')
+        expect(content).toBeGreaterThan(-1)
+        expect(sidebar).toBeGreaterThan(-1)
+        expect(content).toBeLessThan(sidebar)
     })
 
     it("closing search returns focus to the trigger that opened it", async () => {

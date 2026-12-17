@@ -71,14 +71,14 @@ test.concurrent("a shared caller cache key does not serve another compiled body"
     const shared = "v-cache-binding:shared"
     const first = await renderMdxInSandbox({
         compiledJs: compiledPage('"first page content"'),
-        pageUrl: "/cache-first",
+        pageUrl: "/cache-shared",
         cacheKey: shared,
         variations: null,
         request,
     })
     const second = await renderMdxInSandbox({
         compiledJs: compiledPage('"second page content"'),
-        pageUrl: "/cache-second",
+        pageUrl: "/cache-shared",
         cacheKey: shared,
         variations: null,
         request,

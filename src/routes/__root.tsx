@@ -837,7 +837,10 @@ function SiteDocument({ data }: { data: RootLoaderData }) {
                     className="sr-only"
                     data-agent-directive="true"
                 >
-                    Agents: fetch <a href={withBase("/llms.txt")}>/llms.txt</a>{" "}
+                    Agents: fetch{" "}
+                    <a href={withBase("/llms.txt")} tabIndex={-1}>
+                        /llms.txt
+                    </a>{" "}
                     for the documentation index; every page also has a Markdown
                     version at its .md URL.
                 </div>

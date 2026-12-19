@@ -356,7 +356,7 @@ describe.concurrent("server-boundary sanitization of snippet output", () => {
                 path: "index.mdx",
                 kind: "text",
                 content: [
-                    "<div dangerouslySetInnerHTML={{ __html: '<math><mtext><table><mglyph><noembed><img src=x onerror=window.__snapshotHandler=1></noembed></mglyph></table></mtext></math>' }} />",
+                    "<div dangerouslySetInnerHTML={{ __html: '<form><math><mtext></form><form><mglyph><iframe src=\"https://example.com/embed\"></math><img src=x onerror=window.__snapshotHandler=1>' }} />",
                     "",
                     "{String(42)}",
                 ].join("\n"),

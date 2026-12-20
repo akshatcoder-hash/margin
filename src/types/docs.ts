@@ -1596,8 +1596,16 @@ export const docsConfigSupersetSchema = z
             })
             .passthrough()
             .optional(),
-        // Legacy shape retained for already-deployed repositories.
-        openapi: z.array(z.unknown()).optional(),
+        // Legacy shape retained for already-deployed repositories. Mintlify
+        // accepts one reference, an array, or object form here too; entry-level
+        // validation stays in openapi.ts like api.openapi.
+        openapi: z
+            .union([
+                z.string(),
+                z.array(z.unknown()),
+                z.record(z.string(), z.unknown()),
+            ])
+            .optional(),
         integrations: integrationsSchema.optional(),
         // docs.json contextual menu ("Copy page ▾"). Option entries are ids
         // or custom {title, description, href} objects — objects stay loose

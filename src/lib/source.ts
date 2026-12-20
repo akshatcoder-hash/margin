@@ -2280,14 +2280,24 @@ export function orderOpenapiDocuments<Doc extends { sourcePath: string }>(
     // `api.openapi`; an entry is a spec path or a {id, spec} object, and the
     // first one that parses is the primary.
     const configured = config?.api?.openapi
+    const legacy = config?.openapi
+    const legacyEntries = Array.isArray(legacy)
+        ? legacy
+        : legacy === undefined
+          ? []
+          : [legacy]
     const primary = [
-        ...(config?.openapi ?? []),
+        ...legacyEntries,
         ...(Array.isArray(configured) ? configured : [configured]),
     ]
         .flatMap((entry) => {
             if (typeof entry === "string") return [entry]
             const parsed = docsOpenapiConfigEntrySchema.safeParse(entry)
-            return parsed.success ? [parsed.data.spec] : []
+            if (parsed.success) return [parsed.data.spec]
+            const record = z.record(z.string(), z.unknown()).safeParse(entry)
+            return record.success && typeof record.data.source === "string"
+                ? [record.data.source]
+                : []
         })[0]
         ?.replace(/^\.?\//, "")
     return [

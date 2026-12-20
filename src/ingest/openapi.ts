@@ -24,6 +24,7 @@ import type { DocsViolation } from "./validate"
  */
 
 export const MAX_SPEC_BYTES = 4 * 1024 * 1024
+export const MAX_REMOTE_SPEC_BYTES = 10 * 1024 * 1024
 export const MAX_OPERATIONS_PER_SPEC = 500
 
 /** Path of the optional docs-root config file. */
@@ -32,6 +33,17 @@ export const DOCS_CONFIG_PATH = "docs.json"
 /** Convention: any openapi/swagger spec file anywhere in the docs root. */
 const SPEC_PATH_RE = /(^|\/)(?:[\w.-]+\.)?(?:openapi|swagger)\.(?:json|ya?ml)$/i
 const SPEC_EXT_RE = /\.(?:json|ya?ml)$/i
+
+/** Remote references are recognized for both schemes so http inputs get the
+ * ingest warning path; the fetcher itself admits only https. */
+export function isRemoteOpenapiSpecReference(value: string): boolean {
+    try {
+        const protocol = new URL(value).protocol
+        return protocol === "https:" || protocol === "http:"
+    } catch {
+        return false
+    }
+}
 
 /**
  * fumadocs-openapi's Document type isn't re-exported from a public subpath —
@@ -98,23 +110,39 @@ interface ResolvedSpec {
     origin: "config" | "nav" | "convention" | "frontmatter"
 }
 
+/** Network-fetched remote spec input, keyed by the exact docs.json URL. */
+export type RemoteOpenapiSpecResolution =
+    | { ok: true; content: string; warning?: string }
+    | { ok: false; reason: string }
+
 /**
  * Slug id for a spec registered by path (nav string refs, page frontmatter
  * refs): filename stem, falling back to the full path slug and then -n
  * suffixes until unique. "openapi.json" → "api"; "v2-openapi.json" →
  * "v2-openapi"; a second "es/openapi.json" → "es-openapi".
  */
-function specIdFromPath(refPath: string, taken: ReadonlySet<string>): string {
-    const stem = (refPath.split("/").at(-1) ?? "")
+function specReferencePath(refPath: string): string {
+    return isRemoteOpenapiSpecReference(refPath)
+        ? new URL(refPath).pathname
+        : refPath
+}
+
+function specIdStem(refPath: string): string {
+    return (specReferencePath(refPath).split("/").at(-1) ?? "")
         .replace(SPEC_EXT_RE, "")
         .replace(/\.(openapi|swagger)$/i, "")
         .toLowerCase()
         .replace(/[^a-z0-9-]+/g, "-")
         .replace(/^-+|-+$/g, "")
+}
+
+function specIdFromPath(refPath: string, taken: ReadonlySet<string>): string {
+    const path = specReferencePath(refPath)
+    const stem = specIdStem(refPath)
     let id =
         stem === "" || stem === "openapi" || stem === "swagger" ? "api" : stem
     const pathSlug =
-        refPath
+        path
             .replace(SPEC_EXT_RE, "")
             .toLowerCase()
             .replace(/[^a-z0-9-]+/g, "-")
@@ -145,7 +173,13 @@ export function discoverOpenapiSpecs(
           ? "mint.json"
           : DOCS_CONFIG_PATH
     const rawEntries: Array<{ value: unknown; path: string }> = []
-    for (const [index, value] of (config?.openapi ?? []).entries()) {
+    const configuredOpenapi = config?.openapi
+    const configuredEntries = Array.isArray(configuredOpenapi)
+        ? configuredOpenapi
+        : configuredOpenapi === undefined
+          ? []
+          : [configuredOpenapi]
+    for (const [index, value] of configuredEntries.entries()) {
         rawEntries.push({ value, path: `openapi.${index}` })
     }
     const apiOpenapi = config?.api?.openapi
@@ -161,19 +195,32 @@ export function discoverOpenapiSpecs(
     const resolved: ResolvedSpec[] = []
     const seenEntryIds = new Set<string>()
     for (const rawEntry of rawEntries) {
+        let entryValue = rawEntry.value
+        const objectValue = z
+            .record(z.string(), z.unknown())
+            .safeParse(entryValue)
+        if (
+            objectValue.success &&
+            typeof objectValue.data.source === "string" &&
+            typeof objectValue.data.spec !== "string"
+        ) {
+            const source = objectValue.data.source
+            const directory = objectValue.data.directory
+            entryValue = {
+                id: specIdStem(source) || "api",
+                spec: source,
+                ...(typeof directory === "string" && directory !== ""
+                    ? { path: directory }
+                    : {}),
+            }
+        }
         const entryResult = docsOpenapiConfigEntrySchema.safeParse(
-            typeof rawEntry.value === "string"
+            typeof entryValue === "string"
                 ? {
-                      id:
-                          (rawEntry.value.split("/").at(-1) ?? "")
-                              .replace(SPEC_EXT_RE, "")
-                              .replace(/\.(openapi|swagger)$/i, "")
-                              .toLowerCase()
-                              .replace(/[^a-z0-9-]+/g, "-")
-                              .replace(/^-+|-+$/g, "") || "api",
-                      spec: rawEntry.value,
+                      id: specIdStem(entryValue) || "api",
+                      spec: entryValue,
                   }
-                : rawEntry.value,
+                : entryValue,
         )
         if (!entryResult.success) {
             diagnostics.push({
@@ -188,14 +235,21 @@ export function discoverOpenapiSpecs(
         // Two entries with one id would collide on the (version, docId)
         // unique index at persist — reject as a content error instead.
         if (seenEntryIds.has(entry.id)) {
-            violations.push({
-                path: configPath,
-                message: `duplicate openapi doc id "${entry.id}" — ids must be unique across the openapi array`,
-            })
+            // The same spec is often named both at the legacy top level and
+            // under api.openapi; one document satisfies both references.
+            if (!resolved.some((spec) => spec.sourcePath === entry.spec)) {
+                violations.push({
+                    path: configPath,
+                    message: `duplicate openapi doc id "${entry.id}" — ids must be unique across the openapi array`,
+                })
+            }
             continue
         }
         seenEntryIds.add(entry.id)
-        if (!byPath.has(entry.spec)) {
+        if (
+            !isRemoteOpenapiSpecReference(entry.spec) &&
+            !byPath.has(entry.spec)
+        ) {
             violations.push({
                 path: configPath,
                 message: `openapi entry "${entry.id}": spec file not found: ${entry.spec}`,
@@ -230,7 +284,7 @@ export function discoverOpenapiSpecs(
             if (
                 key === "openapi" &&
                 typeof entry === "string" &&
-                SPEC_EXT_RE.test(entry)
+                (SPEC_EXT_RE.test(entry) || isRemoteOpenapiSpecReference(entry))
             ) {
                 navigationStringRefs.push(entry.replace(/^\/+/, ""))
             } else {
@@ -240,7 +294,8 @@ export function discoverOpenapiSpecs(
     }
     collectNavRefs(config?.navigation)
     for (const refPath of navigationStringRefs) {
-        if (!byPath.has(refPath)) continue
+        if (!isRemoteOpenapiSpecReference(refPath) && !byPath.has(refPath))
+            continue
         if (resolved.some((spec) => spec.sourcePath === refPath)) continue
         const id = specIdFromPath(refPath, seenEntryIds)
         seenEntryIds.add(id)
@@ -311,7 +366,8 @@ export function discoverOpenapiSpecs(
     // route-generating spec. Missing files keep the unresolved-ref diagnostic.
     for (const rawPath of [...frontmatterSpecPaths].sort()) {
         const refPath = rawPath.replace(/^\/+/, "")
-        if (!byPath.has(refPath)) continue
+        if (!isRemoteOpenapiSpecReference(refPath) && !byPath.has(refPath))
+            continue
         if (resolved.some((spec) => spec.sourcePath === refPath)) continue
         const taken = new Set(resolved.map((spec) => spec.id))
         const id = specIdFromPath(refPath, taken)
@@ -387,6 +443,23 @@ function stripNulCharacters(node: unknown): unknown {
             ]),
         )
     return node
+}
+
+function parseSpecContent(
+    content: string,
+    sourcePath: string,
+    remote: boolean,
+): unknown {
+    if (remote) {
+        try {
+            return JSON.parse(content)
+        } catch {
+            return parseYaml(content)
+        }
+    }
+    return sourcePath.toLowerCase().endsWith(".json")
+        ? JSON.parse(content)
+        : parseYaml(content)
 }
 
 /**
@@ -734,6 +807,7 @@ export async function compileOpenapiDocs(
     config: DocsConfigSuperset | null,
     versionsManifest: VersionsManifest,
     frontmatterSpecPaths: ReadonlySet<string>,
+    remoteSpecs: ReadonlyMap<string, RemoteOpenapiSpecResolution>,
     diagnostics: Diagnostic[],
     violations: DocsViolation[],
 ): Promise<CompiledOpenapiResult> {
@@ -763,13 +837,43 @@ export async function compileOpenapiDocs(
     const byPath = new Map(files.map((f) => [f.path, f]))
 
     for (const spec of specs) {
-        const file = byPath.get(spec.sourcePath)
-        if (!file) continue
+        const remote = isRemoteOpenapiSpecReference(spec.sourcePath)
+        const file = remote ? undefined : byPath.get(spec.sourcePath)
+        const resolution = remote ? remoteSpecs.get(spec.sourcePath) : undefined
+        if (remote && !resolution) {
+            diagnostics.push({
+                code: "openapi_ref_unresolved",
+                severity: "warn",
+                message: `remote OpenAPI spec was not fetched: ${spec.sourcePath}`,
+                path: spec.sourcePath,
+            })
+            continue
+        }
+        if (resolution && !resolution.ok) {
+            diagnostics.push({
+                code: "openapi_ref_unresolved",
+                severity: "warn",
+                message: `remote OpenAPI spec fetch failed: ${resolution.reason}`,
+                path: spec.sourcePath,
+            })
+            continue
+        }
+        if (resolution?.ok && resolution.warning) {
+            diagnostics.push({
+                code: "openapi_ref_unresolved",
+                severity: "warn",
+                message: resolution.warning,
+                path: spec.sourcePath,
+            })
+        }
+        const content = resolution?.ok ? resolution.content : file?.content
+        if (content === undefined) continue
 
-        if (Buffer.byteLength(file.content, "utf8") > MAX_SPEC_BYTES) {
+        const maxBytes = remote ? MAX_REMOTE_SPEC_BYTES : MAX_SPEC_BYTES
+        if (Buffer.byteLength(content, "utf8") > maxBytes) {
             violations.push({
                 path: spec.sourcePath,
-                message: `spec exceeds ${MAX_SPEC_BYTES / 1024 / 1024}MB`,
+                message: `spec exceeds ${maxBytes / 1024 / 1024}MB`,
             })
             continue
         }
@@ -777,9 +881,7 @@ export async function compileOpenapiDocs(
         let parsed: unknown
         try {
             parsed = stripNulCharacters(
-                spec.sourcePath.toLowerCase().endsWith(".json")
-                    ? JSON.parse(file.content)
-                    : parseYaml(file.content),
+                parseSpecContent(content, spec.sourcePath, remote),
             )
         } catch (error) {
             violations.push({
@@ -1187,7 +1289,10 @@ export function parseOpenapiFrontmatterRef(
     const tokens = value.trim().split(/\s+/)
     let specPath: string | null = null
     const first = tokens[0]
-    if (first !== undefined && SPEC_EXT_RE.test(first)) {
+    if (
+        first !== undefined &&
+        (SPEC_EXT_RE.test(first) || isRemoteOpenapiSpecReference(first))
+    ) {
         specPath = first.replace(/^\/+/, "")
         tokens.shift()
     }

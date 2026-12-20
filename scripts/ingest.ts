@@ -39,6 +39,7 @@ import { resolveEnv } from "../src/db/env"
 import {
     buildSearchCorpus,
     collectPageDates,
+    collectRemoteOpenapiSpecUrls,
     compileDocs,
     DOCS_BLOB_LOCK_KEY,
     deleteDoomedVersionBlobs,
@@ -51,6 +52,7 @@ import {
     resolveBlobNamespace,
     resolveFontCss,
     resolveRemoteBrandingAssets,
+    resolveRemoteOpenapiSpecs,
     uploadLargeAssets,
     uploadSearchCorpus,
 } from "../src/ingest"
@@ -245,7 +247,40 @@ async function ingest(input: {
 
     let persisted = false
     try {
-        const compiled = await compileDocs(files)
+        const remoteSpecUrls = collectRemoteOpenapiSpecUrls(files)
+        const fallbackRows =
+            remoteSpecUrls.length === 0
+                ? []
+                : await db
+                      .select({
+                          sourcePath: schema.docsOpenapiDocument.sourcePath,
+                          document: schema.docsOpenapiDocument.document,
+                      })
+                      .from(schema.docsOpenapiDocument)
+                      .where(
+                          and(
+                              eq(schema.docsOpenapiDocument.siteId, site.id),
+                              inArray(
+                                  schema.docsOpenapiDocument.sourcePath,
+                                  remoteSpecUrls,
+                              ),
+                          ),
+                      )
+                      .orderBy(
+                          sql`${schema.docsOpenapiDocument.createdAt} desc`,
+                      )
+        const remoteFallbacks = new Map<string, string>()
+        for (const row of fallbackRows) {
+            if (!remoteFallbacks.has(row.sourcePath))
+                remoteFallbacks.set(
+                    row.sourcePath,
+                    JSON.stringify(row.document),
+                )
+        }
+        const remoteOpenapiSpecs = await resolveRemoteOpenapiSpecs(files, {
+            fallbacks: remoteFallbacks,
+        })
+        const compiled = await compileDocs(files, { remoteOpenapiSpecs })
         if (!compiled.ok) {
             const lines = compiled.violations
                 .slice(0, 50)
@@ -264,8 +299,9 @@ async function ingest(input: {
             )
 
         compiled.diagnostics.push(...snapshotDiagnostics)
-        // Network inputs resolve outside compile, which stays a pure
-        // function of the tree; both degrade to diagnostics, never throw.
+        // Network inputs resolve outside compile: remote specs enter as
+        // data, while fonts and branding resolve from compile's outputs.
+        // All degrade to diagnostics, never throw.
         const font = await resolveFontCss(compiled.fontInputs)
         compiled.diagnostics.push(...font.diagnostics)
         await resolveRemoteBrandingAssets(compiled)

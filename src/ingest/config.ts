@@ -817,7 +817,9 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
     if (collectedSpecRefs.length > 0) {
         const existingEntries = Array.isArray(candidate.openapi)
             ? candidate.openapi
-            : []
+            : candidate.openapi === undefined
+              ? []
+              : [candidate.openapi]
         // Sources already registered elsewhere (legacy openapi[] entries by
         // spec path, api.openapi strings) must not be re-appended: two
         // entries deriving the same id is a fatal violation downstream.
@@ -825,9 +827,9 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
             ...existingEntries.flatMap((entry) => {
                 if (typeof entry === "string") return [entry]
                 const parsed = configObjectSchema.safeParse(entry)
-                return parsed.success && typeof parsed.data.spec === "string"
-                    ? [parsed.data.spec]
-                    : []
+                if (!parsed.success) return []
+                const source = parsed.data.spec ?? parsed.data.source
+                return typeof source === "string" ? [source] : []
             }),
             ...(typeof rawApi.data?.openapi === "string"
                 ? [rawApi.data.openapi]

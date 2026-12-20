@@ -103,6 +103,7 @@ import {
     type CompiledOpenapiDocument,
     compileOpenapiDocs,
     parseOpenapiFrontmatterRef,
+    type RemoteOpenapiSpecResolution,
     resolveFrontmatterOpenapiRef,
 } from "./openapi"
 import {
@@ -307,6 +308,11 @@ export interface CompiledDocsMeta {
 export interface RawDocsAsset {
     path: string
     bytes: Uint8Array
+}
+
+export interface CompileDocsOptions {
+    /** Network inputs resolved before compile, keyed by exact remote spec URL. */
+    remoteOpenapiSpecs?: ReadonlyMap<string, RemoteOpenapiSpecResolution>
 }
 
 export type CompileDocsResult =
@@ -1258,6 +1264,7 @@ function splitPageRail(tree: HastRoot): HastRoot | null {
  * field by field. */
 export async function compileDocs(
     files: DocsSnapshotFile[],
+    options: CompileDocsOptions = {},
 ): Promise<CompileDocsResult> {
     const { bundledLanguages, bundledThemes, createHighlighter } = await import(
         "shiki"
@@ -3283,6 +3290,7 @@ export async function compileDocs(
         parsedConfig.config,
         preliminaryVersions,
         frontmatterSpecPaths,
+        options.remoteOpenapiSpecs ?? new Map(),
         parsedConfig.diagnostics,
         violations,
     )

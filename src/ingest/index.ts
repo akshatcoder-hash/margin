@@ -22,6 +22,7 @@ export {
     uploadSearchCorpus,
 } from "./assets"
 export {
+    type CompileDocsOptions,
     type CompileDocsResult,
     type CompiledDocsPage,
     compileDocs,
@@ -37,5 +38,9 @@ export {
 } from "./persist"
 export { DOCS_PIPELINE_VERSION } from "./pipeline-version"
 export { resolveRemoteBrandingAssets } from "./remote-assets"
+export {
+    collectRemoteOpenapiSpecUrls,
+    resolveRemoteOpenapiSpecs,
+} from "./remote-openapi"
 export { type DocsSnapshotFile, readDocsDir } from "./snapshot"
 export type { DocsViolation } from "./validate"

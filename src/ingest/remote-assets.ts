@@ -12,7 +12,7 @@ import { type PreparedAsset, prepareAssets } from "./assets"
  * the dependency should only ever load where a REAL network fetch happens.
  */
 let undiciModule: Promise<typeof import("undici")> | null = null
-function loadUndici(): Promise<typeof import("undici")> {
+export function loadUndici(): Promise<typeof import("undici")> {
     undiciModule ??= import("undici")
     return undiciModule
 }
@@ -107,7 +107,7 @@ export type RemoteImageResult =
  * and the default path can hand in undici's — no casts either way (their
  * ReadableStream generics disagree, so only the reader shape is required).
  */
-type MinimalResponse = {
+export type RemoteFetchResponse = {
     status: number
     headers: { get(name: string): string | null }
     body: {
@@ -125,7 +125,7 @@ export type RemoteFetchHooks = {
     fetchImpl?: (
         url: string,
         init: { redirect: "manual"; signal: AbortSignal },
-    ) => Promise<MinimalResponse>
+    ) => Promise<RemoteFetchResponse>
     /** Override the Google Fonts css2 text fetch (tests). */
     fetchText?: (url: string) => Promise<string | null>
 }
@@ -185,7 +185,7 @@ function matchesSignature(bytes: Uint8Array, extension: string): boolean {
 }
 
 async function readBodyCapped(
-    response: MinimalResponse,
+    response: RemoteFetchResponse,
 ): Promise<Uint8Array | { reason: string }> {
     const declared = Number(response.headers.get("content-length") ?? "0")
     if (Number.isFinite(declared) && declared > MAX_REMOTE_IMAGE_BYTES)
@@ -276,7 +276,7 @@ async function fetchRemoteBytes(
             redirect: "manual",
             signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         }
-        let response: MinimalResponse
+        let response: RemoteFetchResponse
         // Pin the validated DNS answers into the connection so the socket
         // can only reach addresses that passed the check above.
         const undici = hooks?.fetchImpl ? null : await loadUndici()

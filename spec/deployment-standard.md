@@ -810,17 +810,26 @@ use absolute HTTPS URLs as well as files in the documentation snapshot. Remote
 references are collected and deduplicated by exact URL before compilation on
 every ingest, so publishing a new documentation commit refreshes them and
 `--force` refreshes a reused commit; reusing a ready key does not fetch them.
-At most 16 unique remote specifications are admitted, at most four fetches run
-at once, and fetched response bytes plus any reused fallback copies share a
-32 MB aggregate input cap. Exceeding the count or aggregate size limit fails
-the ingest with an error naming the limit. Only public HTTPS origins are
-admitted, with DNS answers and every redirect validated against public unicast
-ranges. Fetches have a 10 second timeout and a 10 MB response cap. A network
-failure, invalid body, or non-OpenAPI 3.x document that does not breach those
-limits produces an ingest warning rather than a hard failure. When the same
-exact URL has a successfully ingested copy in the database and the failure
-was not a limit rejection, ingest reuses the newest copy if it stays within
-the aggregate cap; otherwise it omits that remote specification.
+The first occurrence of a duplicate URL keeps its priority. Priority follows
+the author-controlled source order: `openapi` in `docs.json`, then
+`api.openapi`, then navigation entries, then page frontmatter in first-seen
+page order. At most the first 16 unique remote specifications in that order
+are fetched. Later specifications are not fetched; each produces an ingest
+warning naming the 16-specification limit and its URL.
+
+Fetched response bytes plus any reused fallback copies share a 32 MB aggregate
+input cap, applied in the same priority order. A specification whose bytes do
+not fit in the remaining budget is skipped with an ingest warning naming the
+32 MB limit and its URL, and later smaller specifications are still considered.
+At most four fetches run at once. Only public HTTPS origins are admitted, with
+DNS answers and every redirect validated against public unicast ranges. Fetches
+have a 10 second timeout and a 10 MB response cap. Pages or navigation entries
+that reference a specification skipped by a limit render without the API
+console, and ingest succeeds. A network failure, invalid body, or non-OpenAPI
+3.x document also produces an ingest warning rather than a hard failure. When
+the same exact URL has a successfully ingested copy in the database, ingest
+reuses the newest copy if it stays within the aggregate cap; otherwise it omits
+that remote specification.
 
 ### 6.2 Authoritative storage and retention
 

@@ -35,7 +35,8 @@ export const REMOTE_OPENAPI_FETCH_CONCURRENCY = 4
 export function collectRemoteOpenapiSpecUrls(
     files: DocsSnapshotFile[],
 ): string[] {
-    const { config } = parseDocsConfig(files)
+    const { config, authoredOpenapiEntryCount, sourceOrderApiOpenapi } =
+        parseDocsConfig(files)
     const urls = new Set<string>()
     const add = (value: unknown): void => {
         if (typeof value === "string" && isRemoteOpenapiSpecReference(value))
@@ -52,13 +53,17 @@ export function collectRemoteOpenapiSpecUrls(
         add(spec)
     }
     if (config) {
-        const configuredEntries = Array.isArray(config.openapi)
+        const allConfiguredEntries = Array.isArray(config.openapi)
             ? config.openapi
             : config.openapi === undefined
               ? []
               : [config.openapi]
+        const configuredEntries = allConfiguredEntries.slice(
+            0,
+            authoredOpenapiEntryCount ?? allConfiguredEntries.length,
+        )
         for (const entry of configuredEntries) addEntry(entry)
-        const apiOpenapi = config.api?.openapi
+        const apiOpenapi = sourceOrderApiOpenapi ?? config.api?.openapi
         if (Array.isArray(apiOpenapi)) {
             for (const entry of apiOpenapi) addEntry(entry)
         } else {
@@ -142,39 +147,23 @@ function authoredPageFiles(
     )
 }
 
-type RemoteSpecByteBudget = {
-    remaining: number
-    reason: string
-}
-
 function byteLimitLabel(bytes: number): string {
     if (bytes % (1024 * 1024) === 0) return `${bytes / 1024 / 1024}MB`
     if (bytes % 1024 === 0) return `${bytes / 1024}KB`
     return `${bytes} bytes`
 }
 
-function makeRemoteSpecByteBudget(totalBytes: number): RemoteSpecByteBudget {
-    return {
-        remaining: totalBytes,
-        reason: `remote OpenAPI spec input exceeds the ${byteLimitLabel(totalBytes)} total size limit`,
-    }
+function totalSizeLimitReason(url: string): string {
+    return `remote OpenAPI spec input exceeds the ${byteLimitLabel(MAX_REMOTE_OPENAPI_TOTAL_BYTES)} total size limit: ${url}`
 }
 
-function consumeRemoteSpecBytes(
-    budget: RemoteSpecByteBudget,
-    byteLength: number,
-): boolean {
-    if (byteLength > budget.remaining) {
-        budget.remaining = 0
-        return false
-    }
-    budget.remaining -= byteLength
-    return true
+function countLimitReason(url: string): string {
+    return `remote OpenAPI spec count exceeds the ${MAX_REMOTE_OPENAPI_SPECS} unique-spec limit: ${url}`
 }
 
 async function readBodyCapped(
     response: RemoteFetchResponse,
-    byteBudget?: RemoteSpecByteBudget,
+    parentSignal: AbortSignal,
 ): Promise<Uint8Array | { reason: string }> {
     const declared = Number(response.headers.get("content-length") ?? "0")
     if (Number.isFinite(declared) && declared > MAX_REMOTE_SPEC_BYTES)
@@ -184,16 +173,13 @@ async function readBodyCapped(
     const chunks: Uint8Array[] = []
     let total = 0
     for (;;) {
+        if (parentSignal.aborted) {
+            await reader.cancel()
+            return { reason: "fetch timed out" }
+        }
         const { done, value } = await reader.read()
         if (done) break
         if (value) {
-            if (
-                byteBudget &&
-                !consumeRemoteSpecBytes(byteBudget, value.byteLength)
-            ) {
-                await reader.cancel()
-                return { reason: byteBudget.reason }
-            }
             total += value.byteLength
             if (total > MAX_REMOTE_SPEC_BYTES) {
                 await reader.cancel()
@@ -221,23 +207,16 @@ export async function fetchRemoteOpenapiSpec(
     rawUrl: string,
     hooks?: RemoteFetchHooks,
 ): Promise<RemoteOpenapiFetchResult> {
-    return fetchRemoteOpenapiSpecWithBudget(rawUrl, hooks)
-}
-
-async function fetchRemoteOpenapiSpecWithBudget(
-    rawUrl: string,
-    hooks?: RemoteFetchHooks,
-    byteBudget?: RemoteSpecByteBudget,
-): Promise<RemoteOpenapiFetchResult> {
     let timeout: ReturnType<typeof setTimeout> | undefined
+    const controller = new AbortController()
     try {
         return await Promise.race([
-            fetchRemoteOpenapiSpecInner(rawUrl, hooks, byteBudget),
+            fetchRemoteOpenapiSpecInner(rawUrl, hooks, controller.signal),
             new Promise<RemoteOpenapiFetchResult>((resolve) => {
-                timeout = setTimeout(
-                    () => resolve({ ok: false, reason: "fetch timed out" }),
-                    FETCH_TIMEOUT_MS,
-                )
+                timeout = setTimeout(() => {
+                    controller.abort()
+                    resolve({ ok: false, reason: "fetch timed out" })
+                }, FETCH_TIMEOUT_MS)
                 timeout.unref()
             }),
         ])
@@ -248,12 +227,13 @@ async function fetchRemoteOpenapiSpecWithBudget(
 
 async function fetchRemoteOpenapiSpecInner(
     rawUrl: string,
-    hooks?: RemoteFetchHooks,
-    byteBudget?: RemoteSpecByteBudget,
+    hooks: RemoteFetchHooks | undefined,
+    parentSignal: AbortSignal,
 ): Promise<RemoteOpenapiFetchResult> {
     const fail = (reason: string) => ({ ok: false as const, reason })
     let current = rawUrl
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        if (parentSignal.aborted) return fail("fetch timed out")
         let url: URL
         try {
             url = new URL(current)
@@ -295,7 +275,7 @@ async function fetchRemoteOpenapiSpecInner(
 
         const init: { redirect: "manual"; signal: AbortSignal } = {
             redirect: "manual",
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+            signal: parentSignal,
         }
         let response: RemoteFetchResponse
         const undici = hooks?.fetchImpl ? null : await loadUndici()
@@ -326,10 +306,11 @@ async function fetchRemoteOpenapiSpecInner(
             }
             if (response.status !== 200)
                 return fail(`unexpected status ${response.status}`)
-            const body = await readBodyCapped(response, byteBudget)
+            const body = await readBodyCapped(response, parentSignal)
             if (!(body instanceof Uint8Array)) return fail(body.reason)
             return { ok: true, content: new TextDecoder().decode(body) }
         } catch {
+            if (parentSignal.aborted) return fail("fetch timed out")
             return fail(`fetch failed: ${url.hostname}`)
         } finally {
             if (agent && typeof agent.destroy === "function")
@@ -339,82 +320,114 @@ async function fetchRemoteOpenapiSpecInner(
     return fail("too many redirects")
 }
 
+type RemoteSpecFetchOutcome =
+    | { ok: true; content: string }
+    | { ok: false; reason: string }
+
 /** Resolve every remote spec referenced by docs.json or page frontmatter.
  * Specs are deduplicated and admitted in first-seen order under count,
- * aggregate input-byte, and fetch-concurrency caps. Limit failures are
- * compile violations. Other fetch failures fall back to the newest previously
- * ingested copy for the same exact URL when one is available; the failure
- * itself remains a compile diagnostic. */
+ * aggregate input-byte, and fetch-concurrency caps. References skipped by a
+ * limit remain compile warnings. Other fetch failures fall back to the newest
+ * previously ingested copy for the same exact URL when one is available; the
+ * failure itself remains a compile diagnostic. */
 export async function resolveRemoteOpenapiSpecs(
     files: DocsSnapshotFile[],
     options: {
-        fallbacks?: ReadonlyMap<string, string>
+        loadFallback?: (url: string) => Promise<string | undefined>
         hooks?: RemoteFetchHooks
     } = {},
 ): Promise<ReadonlyMap<string, RemoteOpenapiSpecResolution>> {
     const urls = collectRemoteOpenapiSpecUrls(files)
-    const byteBudget = makeRemoteSpecByteBudget(MAX_REMOTE_OPENAPI_TOTAL_BYTES)
-    const resolveOne = async (
+    const candidates = urls.slice(0, MAX_REMOTE_OPENAPI_SPECS)
+    const loadFallback = options.loadFallback ?? (async () => undefined)
+
+    const fetchCandidate = async (
         url: string,
-    ): Promise<RemoteOpenapiSpecResolution> => {
-        const fetched = await fetchRemoteOpenapiSpecWithBudget(
-            url,
-            options.hooks,
-            byteBudget,
-        )
-        let failureReason: string
-        if (fetched.ok) {
-            const invalid = validateRemoteOpenapiSpecContent(fetched.content)
-            if (invalid === null) return { ok: true, content: fetched.content }
-            failureReason = invalid
-        } else {
-            failureReason = fetched.reason
-        }
-        const fallback = options.fallbacks?.get(url)
-        if (fallback !== undefined) {
-            if (
-                !consumeRemoteSpecBytes(
-                    byteBudget,
-                    Buffer.byteLength(fallback, "utf8"),
-                )
-            )
-                return { ok: false, reason: byteBudget.reason, limit: true }
-            return {
-                ok: true,
-                content: fallback,
-                warning: `remote OpenAPI spec fetch failed (${failureReason}); reusing the last good copy`,
-            }
-        }
-        return failureReason === byteBudget.reason
-            ? { ok: false, reason: failureReason, limit: true as const }
-            : { ok: false, reason: failureReason }
+    ): Promise<RemoteSpecFetchOutcome> => {
+        const fetched = await fetchRemoteOpenapiSpec(url, options.hooks)
+        if (!fetched.ok) return { ok: false, reason: fetched.reason }
+        const invalid = validateRemoteOpenapiSpecContent(fetched.content)
+        if (invalid !== null) return { ok: false, reason: invalid }
+        return { ok: true, content: fetched.content }
     }
 
+    let remainingBytes = MAX_REMOTE_OPENAPI_TOTAL_BYTES
+    const admitOutcome = async (
+        url: string,
+        outcome: RemoteSpecFetchOutcome,
+    ): Promise<RemoteOpenapiSpecResolution> => {
+        let content: string
+        let warning: string | undefined
+        if (outcome.ok) {
+            content = outcome.content
+        } else {
+            const fallback = await loadFallback(url)
+            if (fallback === undefined)
+                return { ok: false, reason: outcome.reason }
+            content = fallback
+            warning = `remote OpenAPI spec fetch failed (${outcome.reason}); reusing the last good copy`
+        }
+        const byteLength = Buffer.byteLength(content, "utf8")
+        if (byteLength > remainingBytes)
+            return { ok: false, reason: totalSizeLimitReason(url) }
+        remainingBytes -= byteLength
+        return warning ? { ok: true, content, warning } : { ok: true, content }
+    }
+
+    let availableSlots = REMOTE_OPENAPI_FETCH_CONCURRENCY
+    const slotWaiters: Array<() => void> = []
+    const acquireSlot = async (): Promise<void> => {
+        if (availableSlots > 0) {
+            availableSlots -= 1
+            return
+        }
+        await new Promise<void>((resolve) => slotWaiters.push(resolve))
+    }
+    const releaseSlot = (): void => {
+        const next = slotWaiters.shift()
+        if (next) next()
+        else availableSlots += 1
+    }
+
+    const outcomes = new Map<number, RemoteSpecFetchOutcome>()
+    const completionWaiters: Array<() => void> = []
+    const signalCompletion = (): void => {
+        for (const wake of completionWaiters.splice(0)) wake()
+    }
+    const tasks = candidates.map((url, index) =>
+        (async () => {
+            await acquireSlot()
+            const outcome = await fetchCandidate(url).catch(
+                (): RemoteSpecFetchOutcome => ({
+                    ok: false,
+                    reason: "fetch failed",
+                }),
+            )
+            outcomes.set(index, outcome)
+            signalCompletion()
+        })(),
+    )
+
     const entries = new Map<string, RemoteOpenapiSpecResolution>()
-    const queue = urls.slice(0, MAX_REMOTE_OPENAPI_SPECS)
-    await Promise.all(
-        Array.from(
-            {
-                length: Math.min(
-                    REMOTE_OPENAPI_FETCH_CONCURRENCY,
-                    queue.length,
-                ),
-            },
-            async () => {
-                for (let url = queue.shift(); url; url = queue.shift())
-                    entries.set(url, await resolveOne(url))
-            },
-        ),
-    )
-    const countLimitReason = `remote OpenAPI spec count exceeds the ${MAX_REMOTE_OPENAPI_SPECS} unique-spec limit`
-    return new Map(
-        urls.map((url) => [
-            url,
-            entries.get(url) ?? {
-                ok: false,
-                reason: countLimitReason,
-                limit: true,
-            },
-        ]),
-    )
+    for (let index = 0; index < candidates.length; index++) {
+        while (!outcomes.has(index)) {
+            await new Promise<void>((resolve) =>
+                completionWaiters.push(resolve),
+            )
+        }
+        const outcome = outcomes.get(index)
+        outcomes.delete(index)
+        const url = candidates[index]
+        if (!outcome || !url) continue
+        try {
+            entries.set(url, await admitOutcome(url, outcome))
+        } finally {
+            releaseSlot()
+        }
+    }
+    await Promise.all(tasks)
+
+    for (const url of urls.slice(MAX_REMOTE_OPENAPI_SPECS))
+        entries.set(url, { ok: false, reason: countLimitReason(url) })
+    return entries
 }

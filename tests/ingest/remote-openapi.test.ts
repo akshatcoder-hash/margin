@@ -230,6 +230,61 @@ function fixtureHooks(
     }
 }
 
+const specJsonBytes = new TextEncoder().encode(specJson)
+
+function whitespaceSpecResponse(
+    bytes: number,
+    firstReadDelayMs = 0,
+): RemoteFetchResponse {
+    let padding = bytes - specJsonBytes.byteLength
+    if (padding < 0) throw new Error("fixture spec is already too large")
+    let sentPrefix = false
+    let delayed = false
+    return {
+        status: 200,
+        headers: { get: () => null },
+        body: {
+            getReader: () => ({
+                async read() {
+                    if (!delayed) {
+                        delayed = true
+                        if (firstReadDelayMs > 0)
+                            await new Promise((resolve) =>
+                                setTimeout(resolve, firstReadDelayMs),
+                            )
+                    }
+                    if (!sentPrefix) {
+                        sentPrefix = true
+                        return { done: false, value: specJsonBytes }
+                    }
+                    if (padding > 0) {
+                        const length = Math.min(1024 * 1024, padding)
+                        padding -= length
+                        return {
+                            done: false,
+                            value: new Uint8Array(length).fill(32),
+                        }
+                    }
+                    return { done: true }
+                },
+                cancel: async () => undefined,
+            }),
+        },
+    }
+}
+
+function requiredEntry<T>(values: readonly T[], index: number): T {
+    const value = values[index]
+    if (value === undefined) throw new Error(`missing fixture entry ${index}`)
+    return value
+}
+
+function whitespaceSpecText(bytes: number): string {
+    const padding = bytes - Buffer.byteLength(specJson)
+    if (padding < 0) throw new Error("fixture spec is already too large")
+    return `${specJson}${" ".repeat(padding)}`
+}
+
 async function resolveFixture(files: DocsSnapshotFile[]) {
     const remoteOpenapiSpecs = await resolveRemoteOpenapiSpecs(files, {
         hooks: fixtureHooks(),
@@ -268,15 +323,18 @@ describe("remote OpenAPI specs", () => {
                     },
                 }),
             },
+            frontmatterPageFile(
+                "ping.mdx",
+                "https://specs.example.com/page.json",
+            ),
         ])
-        expect(new Set(urls)).toEqual(
-            new Set([
-                "https://specs.example.com/top.json",
-                "https://specs.example.com/api.json",
-                "https://specs.example.com/group.json",
-                "https://specs.example.com/object.json",
-            ]),
-        )
+        expect(urls).toEqual([
+            "https://specs.example.com/top.json",
+            "https://specs.example.com/api.json",
+            "https://specs.example.com/group.json",
+            "https://specs.example.com/object.json",
+            "https://specs.example.com/page.json",
+        ])
     })
 
     it("collects remote references from page frontmatter", () => {
@@ -415,26 +473,88 @@ describe("remote OpenAPI specs", () => {
         expect(overLimit.size).toBe(17)
         const rejected = overLimit.get(urls[16])
         expect(rejected?.ok).toBe(false)
+        const countLimitReason = `remote OpenAPI spec count exceeds the 16 unique-spec limit: ${urls[16]}`
         if (rejected && !rejected.ok)
-            expect(rejected.reason).toBe(
-                "remote OpenAPI spec count exceeds the 16 unique-spec limit",
-            )
+            expect(rejected.reason).toBe(countLimitReason)
         const compiled = await compileDocs(overLimitFiles, {
             remoteOpenapiSpecs: overLimit,
         })
-        expect(compiled.ok).toBe(false)
-        if (!compiled.ok)
-            expect(
-                compiled.violations.some(
-                    (violation) =>
-                        violation.path === urls[16] &&
-                        violation.message ===
-                            "remote OpenAPI spec count exceeds the 16 unique-spec limit",
-                ),
-            ).toBe(true)
+        if (!compiled.ok) throw new Error(JSON.stringify(compiled.violations))
+        expect(
+            compiled.diagnostics.some(
+                (diagnostic) =>
+                    diagnostic.severity === "warn" &&
+                    diagnostic.path === urls[16] &&
+                    diagnostic.message.includes(countLimitReason),
+            ),
+        ).toBe(true)
+        expect(
+            compiled.pages.some((page) => page.path.includes("reference-0")),
+        ).toBe(true)
+        expect(
+            compiled.pages.some((page) => page.path.includes("reference-16")),
+        ).toBe(false)
     })
 
-    it("counts streamed response bytes toward the total input cap", async () => {
+    it("applies the count limit in author-controlled source order", async () => {
+        const first = Array.from(
+            { length: 15 },
+            (_, copy) =>
+                `https://specs.example.com/padded-first-${copy}.json?bytes=300`,
+        )
+        const apiUrl = "https://specs.example.com/padded-api.json?bytes=300"
+        const navUrl = "https://specs.example.com/padded-nav.json?bytes=300"
+        const pageUrl = "https://specs.example.com/padded-page.json?bytes=300"
+        const files: DocsSnapshotFile[] = [
+            {
+                path: "docs.json",
+                kind: "text",
+                content: JSON.stringify({
+                    name: "Fixture",
+                    openapi: first,
+                    api: {
+                        openapi: {
+                            source: apiUrl,
+                            directory: "api-reference",
+                        },
+                    },
+                    navigation: {
+                        groups: [
+                            {
+                                group: "Navigation API",
+                                openapi: {
+                                    source: navUrl,
+                                    directory: "nav-reference",
+                                },
+                            },
+                        ],
+                    },
+                }),
+            },
+            { path: "index.mdx", kind: "text", content: "# Home\n" },
+            frontmatterPageFile("ping.mdx", pageUrl),
+        ]
+        const requested: string[] = []
+        const resolutions = await resolveRemoteOpenapiSpecs(files, {
+            hooks: fixtureHooks(async (url, init) => {
+                requested.push(url)
+                return fetchFixture(url, init)
+            }),
+        })
+        expect(requested).toEqual([...first, apiUrl])
+        for (const url of [...first, apiUrl])
+            expect(resolutions.get(url)?.ok).toBe(true)
+        for (const url of [navUrl, pageUrl]) {
+            const resolution = resolutions.get(url)
+            expect(resolution?.ok).toBe(false)
+            if (resolution && !resolution.ok)
+                expect(resolution.reason).toBe(
+                    `remote OpenAPI spec count exceeds the 16 unique-spec limit: ${url}`,
+                )
+        }
+    })
+
+    it("keeps specs in list order at the total size limit and skips one byte over it", async () => {
         const quarter = 8 * 1024 * 1024
         const urls = ["first", "second", "third", "fourth"].map(
             (name) =>
@@ -448,36 +568,119 @@ describe("remote OpenAPI specs", () => {
         )
         expect([...atLimit.values()].every((entry) => entry.ok)).toBe(true)
 
-        const overUrls = [
-            ...urls.slice(0, 3),
-            `https://specs.example.com/whitespace-fourth.json?bytes=${quarter + 1}`,
-        ]
+        const oversized = `https://specs.example.com/whitespace-fourth.json?bytes=${quarter + 1}`
+        const laterSmall = `https://specs.example.com/whitespace-fifth.json?bytes=${quarter}`
+        const overUrls = [...urls.slice(0, 3), oversized, laterSmall]
+        const overLimitFiles = docsFilesForUrls(overUrls)
         const contentLengths: Array<string | null> = []
-        const overLimit = await resolveRemoteOpenapiSpecs(
-            docsFilesForUrls(overUrls),
-            {
-                hooks: fixtureHooks(async (requested, init) => {
-                    const response = await fetchFixture(requested, init)
-                    contentLengths.push(response.headers.get("content-length"))
-                    return response
-                }),
-            },
-        )
-        expect(contentLengths).toEqual([null, null, null, null])
-        const failures = [...overLimit.values()].flatMap((entry) =>
-            entry.ok
-                ? []
-                : [{ reason: entry.reason, limit: entry.limit === true }],
-        )
-        expect(failures.length).toBeGreaterThan(0)
+        const overLimit = await resolveRemoteOpenapiSpecs(overLimitFiles, {
+            hooks: fixtureHooks(async (requested, init) => {
+                const response = await fetchFixture(requested, init)
+                contentLengths.push(response.headers.get("content-length"))
+                return response
+            }),
+        })
+        expect(contentLengths).toEqual([null, null, null, null, null])
+        for (const url of [...urls.slice(0, 3), laterSmall])
+            expect(overLimit.get(url)?.ok).toBe(true)
+        const skipped = overLimit.get(oversized)
+        expect(skipped?.ok).toBe(false)
+        const sizeLimitReason = `remote OpenAPI spec input exceeds the 32MB total size limit: ${oversized}`
+        if (skipped && !skipped.ok) expect(skipped.reason).toBe(sizeLimitReason)
+
+        const compiled = await compileDocs(overLimitFiles, {
+            remoteOpenapiSpecs: overLimit,
+        })
+        if (!compiled.ok) throw new Error(JSON.stringify(compiled.violations))
         expect(
-            failures.every(
-                ({ reason, limit }) =>
-                    reason ===
-                        "remote OpenAPI spec input exceeds the 32MB total size limit" &&
-                    limit,
+            compiled.diagnostics.some(
+                (diagnostic) =>
+                    diagnostic.severity === "warn" &&
+                    diagnostic.path === oversized &&
+                    diagnostic.message.includes(sizeLimitReason),
             ),
         ).toBe(true)
+    })
+
+    it("counts a reused fallback copy toward the total size limit", async () => {
+        const megabyte = 1024 * 1024
+        const names = ["first", "second", "third", "fourth", "fifth"]
+        const urls = names.map(
+            (name) => `https://specs.example.com/fallback-${name}.json`,
+        )
+        const files = docsFilesForUrls(urls)
+        const fallbackCalls: string[] = []
+        const resolutions = await resolveRemoteOpenapiSpecs(files, {
+            loadFallback: async (url) => {
+                fallbackCalls.push(url)
+                return url === urls[3]
+                    ? whitespaceSpecText(9 * megabyte)
+                    : undefined
+            },
+            hooks: fixtureHooks(async (requested) => {
+                const index = urls.indexOf(requested)
+                if (index < 0) throw new Error(`unexpected URL ${requested}`)
+                if (index === 3)
+                    return {
+                        status: 500,
+                        headers: { get: () => null },
+                        body: null,
+                    }
+                return whitespaceSpecResponse(8 * megabyte)
+            }),
+        })
+        expect(fallbackCalls).toEqual([urls[3]])
+        for (const url of [...urls.slice(0, 3), requiredEntry(urls, 4)])
+            expect(resolutions.get(url)?.ok).toBe(true)
+        const skipped = resolutions.get(requiredEntry(urls, 3))
+        expect(skipped?.ok).toBe(false)
+        if (skipped && !skipped.ok)
+            expect(skipped.reason).toBe(
+                `remote OpenAPI spec input exceeds the 32MB total size limit: ${urls[3]}`,
+            )
+    })
+
+    it("keeps the same specs and warnings when download completion order changes", async () => {
+        const megabyte = 1024 * 1024
+        const sizes = [
+            8 * megabyte,
+            8 * megabyte,
+            8 * megabyte,
+            10 * megabyte,
+            8 * megabyte,
+        ]
+        const urls = ["first", "second", "third", "fourth", "fifth"].map(
+            (name) => `https://specs.example.com/streamed-${name}.json`,
+        )
+        const files = docsFilesForUrls(urls)
+        const resolveWithDelays = async (delays: number[]) => {
+            const resolutions = await resolveRemoteOpenapiSpecs(files, {
+                hooks: fixtureHooks(async (requested) => {
+                    const index = urls.indexOf(requested)
+                    if (index < 0)
+                        throw new Error(`unexpected URL ${requested}`)
+                    return whitespaceSpecResponse(
+                        requiredEntry(sizes, index),
+                        delays[index],
+                    )
+                }),
+            })
+            return urls.map((url) => {
+                const entry = resolutions.get(url)
+                if (!entry) return `missing:${url}`
+                return entry.ok ? `kept:${url}` : `skipped:${entry.reason}`
+            })
+        }
+        const firstCompletesFirst = await resolveWithDelays([0, 20, 40, 60, 0])
+        const lastCompletesFirst = await resolveWithDelays([60, 40, 20, 0, 0])
+        expect(firstCompletesFirst).toEqual(lastCompletesFirst)
+        expect(firstCompletesFirst).toEqual([
+            `kept:${urls[0]}`,
+            `kept:${urls[1]}`,
+            `kept:${urls[2]}`,
+            `skipped:remote OpenAPI spec input exceeds the 32MB total size limit: ${urls[3]}`,
+            `kept:${urls[4]}`,
+        ])
     })
 
     it("caps simultaneous fetches", async () => {
@@ -562,7 +765,8 @@ describe("remote OpenAPI specs", () => {
             const url = `https://specs.example.com${path}`
             const files = docsFiles(url)
             const remoteOpenapiSpecs = await resolveRemoteOpenapiSpecs(files, {
-                fallbacks: new Map([[url, specJson]]),
+                loadFallback: async (candidate) =>
+                    candidate === url ? specJson : undefined,
                 hooks: {
                     resolve: async () => [
                         { address: "93.184.216.34", family: 4 },
@@ -741,7 +945,8 @@ describe("remote OpenAPI specs", () => {
         const url = "https://specs.example.com/openapi.json"
         const files = docsFiles(url)
         const remoteOpenapiSpecs = await resolveRemoteOpenapiSpecs(files, {
-            fallbacks: new Map([[url, specJson]]),
+            loadFallback: async (candidate) =>
+                candidate === url ? specJson : undefined,
             hooks: {
                 resolve: async () => [{ address: "93.184.216.34", family: 4 }],
                 fetchImpl: async () => new Response("no", { status: 500 }),

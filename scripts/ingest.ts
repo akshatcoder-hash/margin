@@ -39,13 +39,11 @@ import { resolveEnv } from "../src/db/env"
 import {
     buildSearchCorpus,
     collectPageDates,
-    collectRemoteOpenapiSpecUrls,
     compileDocs,
     DOCS_BLOB_LOCK_KEY,
     deleteDoomedVersionBlobs,
     deleteUnreferencedBlobs,
     INLINE_VERSION_BYTES,
-    MAX_REMOTE_OPENAPI_SPECS,
     type PersistSearchCorpus,
     persistDocsVersion,
     readDocsDir,
@@ -248,39 +246,23 @@ async function ingest(input: {
 
     let persisted = false
     try {
-        const remoteSpecUrls = collectRemoteOpenapiSpecUrls(files)
-        const fallbackUrls = remoteSpecUrls.slice(0, MAX_REMOTE_OPENAPI_SPECS)
-        const fallbackRows =
-            fallbackUrls.length === 0
-                ? []
-                : await db
-                      .select({
-                          sourcePath: schema.docsOpenapiDocument.sourcePath,
-                          document: schema.docsOpenapiDocument.document,
-                      })
-                      .from(schema.docsOpenapiDocument)
-                      .where(
-                          and(
-                              eq(schema.docsOpenapiDocument.siteId, site.id),
-                              inArray(
-                                  schema.docsOpenapiDocument.sourcePath,
-                                  fallbackUrls,
-                              ),
-                          ),
-                      )
-                      .orderBy(
-                          sql`${schema.docsOpenapiDocument.createdAt} desc`,
-                      )
-        const remoteFallbacks = new Map<string, string>()
-        for (const row of fallbackRows) {
-            if (!remoteFallbacks.has(row.sourcePath))
-                remoteFallbacks.set(
-                    row.sourcePath,
-                    JSON.stringify(row.document),
+        const loadRemoteOpenapiFallback = async (url: string) => {
+            const rows = await db
+                .select({ document: schema.docsOpenapiDocument.document })
+                .from(schema.docsOpenapiDocument)
+                .where(
+                    and(
+                        eq(schema.docsOpenapiDocument.siteId, site.id),
+                        eq(schema.docsOpenapiDocument.sourcePath, url),
+                    ),
                 )
+                .orderBy(sql`${schema.docsOpenapiDocument.createdAt} desc`)
+                .limit(1)
+            const document = rows[0]?.document
+            return document === undefined ? undefined : JSON.stringify(document)
         }
         const remoteOpenapiSpecs = await resolveRemoteOpenapiSpecs(files, {
-            fallbacks: remoteFallbacks,
+            loadFallback: loadRemoteOpenapiFallback,
         })
         const compiled = await compileDocs(files, { remoteOpenapiSpecs })
         if (!compiled.ok) {

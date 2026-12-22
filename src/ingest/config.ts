@@ -599,6 +599,8 @@ export function resolveDeploymentConfig(input: {
 
 export function parseDocsConfig(files: DocsSnapshotFile[]): {
     config: DocsConfigSuperset | null
+    authoredOpenapiEntryCount?: number
+    sourceOrderApiOpenapi?: unknown
     diagnostics: Diagnostic[]
     navSource: "filesystem" | "config"
     fatal: DocsViolation | null
@@ -761,6 +763,12 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
         candidate[key] = resolved === droppedRef ? undefined : resolved
     }
 
+    const rawApi = configObjectSchema.safeParse(candidate.api)
+    const sourceOrderApiOpenapi = structuredClone(
+        rawApi.success ? rawApi.data.openapi : undefined,
+    )
+    let authoredOpenapiEntryCount: number | undefined
+
     // Normalize object-form OpenAPI refs to source strings and register their
     // authored directory. Configured entries preserve routes and specs that
     // filename-based discovery would miss.
@@ -789,7 +797,6 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
     if (candidate.navigation !== undefined) {
         candidate.navigation = rewriteOpenapiRefs(candidate.navigation)
     }
-    const rawApi = configObjectSchema.safeParse(candidate.api)
     if (rawApi.success && rawApi.data.openapi !== undefined) {
         const apiRef = openapiObjectRefSchema.safeParse(rawApi.data.openapi)
         if (apiRef.success) {
@@ -820,6 +827,7 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
             : candidate.openapi === undefined
               ? []
               : [candidate.openapi]
+        authoredOpenapiEntryCount = existingEntries.length
         // Sources already registered elsewhere (legacy openapi[] entries by
         // spec path, api.openapi strings) must not be re-appended: two
         // entries deriving the same id is a fatal violation downstream.
@@ -1669,6 +1677,8 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
         )
     return {
         config: configResult.data,
+        authoredOpenapiEntryCount,
+        sourceOrderApiOpenapi,
         diagnostics,
         navSource: navigationHasContent ? "config" : "filesystem",
         fatal: null,

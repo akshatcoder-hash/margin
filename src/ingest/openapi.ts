@@ -72,6 +72,8 @@ const openapiDocumentSchema = z.custom<OpenapiDocumentType>(
         value.info !== null,
 )
 type OpenapiDocument = z.infer<typeof openapiDocumentSchema>
+const NOT_OPENAPI_MESSAGE =
+    "not an OpenAPI 3.x document (swagger 2.0 is not supported — convert the spec)"
 
 export interface CompiledOpenapiDocument {
     docId: string
@@ -460,6 +462,21 @@ function parseSpecContent(
     return sourcePath.toLowerCase().endsWith(".json")
         ? JSON.parse(content)
         : parseYaml(content)
+}
+
+/** Return the parse/shape failure for fetched spec text, or null when usable. */
+export function validateRemoteOpenapiSpecContent(
+    content: string,
+): string | null {
+    let parsed: unknown
+    try {
+        parsed = stripNulCharacters(parseSpecContent(content, "", true))
+    } catch (error) {
+        return `spec parse error: ${error instanceof Error ? error.message : String(error)}`
+    }
+    if (!openapiDocumentSchema.safeParse(parsed).success)
+        return NOT_OPENAPI_MESSAGE
+    return null
 }
 
 /**
@@ -884,20 +901,33 @@ export async function compileOpenapiDocs(
                 parseSpecContent(content, spec.sourcePath, remote),
             )
         } catch (error) {
-            violations.push({
-                path: spec.sourcePath,
-                message: `spec parse error: ${error instanceof Error ? error.message : String(error)}`,
-            })
+            const message = `spec parse error: ${error instanceof Error ? error.message : String(error)}`
+            if (remote) {
+                diagnostics.push({
+                    code: "openapi_ref_unresolved",
+                    severity: "warn",
+                    message: `remote OpenAPI spec is unusable: ${message}`,
+                    path: spec.sourcePath,
+                })
+            } else {
+                violations.push({ path: spec.sourcePath, message })
+            }
             continue
         }
 
         const document = openapiDocumentSchema.safeParse(parsed)
         if (!document.success) {
-            violations.push({
-                path: spec.sourcePath,
-                message:
-                    "not an OpenAPI 3.x document (swagger 2.0 is not supported — convert the spec)",
-            })
+            const message = NOT_OPENAPI_MESSAGE
+            if (remote) {
+                diagnostics.push({
+                    code: "openapi_ref_unresolved",
+                    severity: "warn",
+                    message: `remote OpenAPI spec is unusable: ${message}`,
+                    path: spec.sourcePath,
+                })
+            } else {
+                violations.push({ path: spec.sourcePath, message })
+            }
             continue
         }
 

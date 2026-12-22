@@ -54,6 +54,21 @@ beforeAll(async () => {
             response.end(specYaml)
             return
         }
+        if (request.url === "/html") {
+            response.writeHead(200, { "content-type": "text/html" })
+            response.end("<html><body>not a spec</body></html>")
+            return
+        }
+        if (request.url === "/broken.json") {
+            response.writeHead(200, { "content-type": "application/json" })
+            response.end('{"openapi":"3.1.0",')
+            return
+        }
+        if (request.url === "/not-openapi.json") {
+            response.writeHead(200, { "content-type": "application/json" })
+            response.end('{"hello":"world"}')
+            return
+        }
         response.writeHead(404)
         response.end()
     })
@@ -226,6 +241,64 @@ describe("remote OpenAPI specs", () => {
             throw new Error("fixture compilation failed")
         expect(remote.pages).toEqual(local.pages)
         expect(remote.metas).toEqual(local.metas)
+    })
+
+    it("warns and skips invalid 200 responses without a fallback", async () => {
+        for (const path of ["/html", "/broken.json", "/not-openapi.json"]) {
+            const compiled = await compileRemote(
+                `https://specs.example.com${path}`,
+            )
+            if (!compiled.ok)
+                throw new Error(JSON.stringify(compiled.violations))
+            expect(
+                compiled.pages.some((entry) => entry.kind === "openapi"),
+            ).toBe(false)
+            expect(
+                compiled.diagnostics.some(
+                    (diagnostic) =>
+                        diagnostic.severity === "warn" &&
+                        diagnostic.message.includes(
+                            "remote OpenAPI spec fetch failed",
+                        ),
+                ),
+            ).toBe(true)
+        }
+    })
+
+    it("reuses the last good copy for invalid 200 responses", async () => {
+        for (const path of ["/html", "/broken.json", "/not-openapi.json"]) {
+            const url = `https://specs.example.com${path}`
+            const files = docsFiles(url)
+            const remoteOpenapiSpecs = await resolveRemoteOpenapiSpecs(files, {
+                fallbacks: new Map([[url, specJson]]),
+                hooks: {
+                    resolve: async () => [
+                        { address: "93.184.216.34", family: 4 },
+                    ],
+                    fetchImpl: async (requested, init) => {
+                        const target = new URL(requested)
+                        return fetch(
+                            `http://127.0.0.1:${fixturePort}${target.pathname}${target.search}`,
+                            { signal: init.signal },
+                        )
+                    },
+                },
+            })
+            const compiled = await compileDocs(files, { remoteOpenapiSpecs })
+            if (!compiled.ok)
+                throw new Error(JSON.stringify(compiled.violations))
+            expect(
+                compiled.pages.some(
+                    (entry) =>
+                        entry.kind === "openapi" && entry.title === "Ping",
+                ),
+            ).toBe(true)
+            expect(
+                compiled.diagnostics.some((diagnostic) =>
+                    diagnostic.message.includes("reusing the last good copy"),
+                ),
+            ).toBe(true)
+        }
     })
 
     it("rejects a private IP", async () => {

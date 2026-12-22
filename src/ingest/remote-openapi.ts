@@ -8,6 +8,7 @@ import {
     isRemoteOpenapiSpecReference,
     MAX_REMOTE_SPEC_BYTES,
     type RemoteOpenapiSpecResolution,
+    validateRemoteOpenapiSpecContent,
 } from "./openapi"
 import {
     isPublicUnicastAddress,
@@ -239,11 +240,20 @@ export async function resolveRemoteOpenapiSpecs(
         await Promise.all(
             urls.map(async (url) => {
                 const fetched = await fetchRemoteOpenapiSpec(url, options.hooks)
-                if (fetched.ok)
-                    return [
-                        url,
-                        { ok: true, content: fetched.content },
-                    ] satisfies [string, RemoteOpenapiSpecResolution]
+                let failureReason: string
+                if (fetched.ok) {
+                    const invalid = validateRemoteOpenapiSpecContent(
+                        fetched.content,
+                    )
+                    if (invalid === null)
+                        return [
+                            url,
+                            { ok: true, content: fetched.content },
+                        ] satisfies [string, RemoteOpenapiSpecResolution]
+                    failureReason = invalid
+                } else {
+                    failureReason = fetched.reason
+                }
                 const fallback = options.fallbacks?.get(url)
                 if (fallback !== undefined)
                     return [
@@ -251,10 +261,10 @@ export async function resolveRemoteOpenapiSpecs(
                         {
                             ok: true,
                             content: fallback,
-                            warning: `remote OpenAPI spec fetch failed (${fetched.reason}); reusing the last good copy`,
+                            warning: `remote OpenAPI spec fetch failed (${failureReason}); reusing the last good copy`,
                         },
                     ] satisfies [string, RemoteOpenapiSpecResolution]
-                return [url, { ok: false, reason: fetched.reason }] satisfies [
+                return [url, { ok: false, reason: failureReason }] satisfies [
                     string,
                     RemoteOpenapiSpecResolution,
                 ]

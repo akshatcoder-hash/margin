@@ -222,23 +222,53 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                 // is the site's — classified by this stage marker, never by
                 // attacker-controlled message text.
                 siteStage = true
+                // The host deadline covers evaluation and the copy back. Once
+                // it expires the old isolate is discarded and its late
+                // settlement is ignored.
                 const output = sandboxOutputSchema.parse(
-                    await context.evalClosure(
-                        "return __renderMdx($0, $1, $2, $3, $4, $5)",
-                        [
-                            input.compiledJs,
-                            input.pageUrl,
-                            SANDBOX_MAX_HTML_BYTES,
-                            input.variations,
-                            input.locale ?? null,
-                            input.basePath ?? "",
-                        ],
-                        {
-                            timeout: SANDBOX_RENDER_TIMEOUT_MS,
-                            arguments: { copy: true },
-                            result: { copy: true },
-                        },
-                    ),
+                    await new Promise((resolve, reject) => {
+                        let settled = false
+                        const deadline = setTimeout(() => {
+                            if (settled) return
+                            settled = true
+                            renderTimedOut = true
+                            try {
+                                if (!isolate.isDisposed) isolate.dispose()
+                            } catch {}
+                            reject(new Error("Script execution timed out."))
+                        }, SANDBOX_RENDER_TIMEOUT_MS)
+                        const settle = (complete: () => void): void => {
+                            if (settled) return
+                            settled = true
+                            clearTimeout(deadline)
+                            complete()
+                        }
+                        try {
+                            context
+                                .evalClosure(
+                                    "return __renderMdx($0, $1, $2, $3, $4, $5)",
+                                    [
+                                        input.compiledJs,
+                                        input.pageUrl,
+                                        SANDBOX_MAX_HTML_BYTES,
+                                        input.variations,
+                                        input.locale ?? null,
+                                        input.basePath ?? "",
+                                    ],
+                                    {
+                                        timeout: SANDBOX_RENDER_TIMEOUT_MS,
+                                        arguments: { copy: true },
+                                        result: { copy: true },
+                                    },
+                                )
+                                .then(
+                                    (value) => settle(() => resolve(value)),
+                                    (error) => settle(() => reject(error)),
+                                )
+                        } catch (error) {
+                            settle(() => reject(error))
+                        }
+                    }),
                 )
                 if (output.kind === "html")
                     return { ok: true, html: output.html }

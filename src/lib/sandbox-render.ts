@@ -65,6 +65,9 @@ export type SandboxRenderResult =
       }
 
 export const SANDBOX_RENDER_TIMEOUT_MS = 250
+/** Wall-clock limit for evaluation plus the copy back to the host. The grace
+ * leaves the isolate's own timeout as the normal execution-failure path. */
+export const SANDBOX_RENDER_HOST_DEADLINE_MS = SANDBOX_RENDER_TIMEOUT_MS + 250
 export const SANDBOX_MEMORY_LIMIT_MB = 128
 /** Longest HTML string (UTF-16 code units, ~bytes for markup) that may be
  * copied out of the isolate; longer output fails as `oversized` inside it. */
@@ -236,7 +239,7 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                                 if (!isolate.isDisposed) isolate.dispose()
                             } catch {}
                             reject(new Error("Script execution timed out."))
-                        }, SANDBOX_RENDER_TIMEOUT_MS)
+                        }, SANDBOX_RENDER_HOST_DEADLINE_MS)
                         const settle = (complete: () => void): void => {
                             if (settled) return
                             settled = true

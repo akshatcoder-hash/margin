@@ -16,7 +16,8 @@ import type { ResolvedTabGroup } from "@/types/docs"
 import { isAllowedUrl } from "@/types/docs-shared"
 import { env } from "../env"
 import { agentConfig } from "./agent.config"
-import { basePath, stripBase, withBase, withBaseInMarkdown } from "./base-path"
+import { basePath, stripBase, withBase } from "./base-path"
+import { withBaseInMarkdown } from "./base-path-markdown"
 import { docsRoute, slugsToMarkdownPath } from "./shared"
 import {
     agentMarkdownForPages,

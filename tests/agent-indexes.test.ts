@@ -479,6 +479,48 @@ describe.skipIf(!hasDocsDb)("agent indexes", () => {
         expect(body).not.toContain("[the notes](/notes)")
     })
 
+    test("the .md 404 emits absolute links", async () => {
+        const response = await getDocsMarkdown({
+            request: requestFor(hostname, "/alph.md"),
+            params: { _splat: "alph" },
+        })
+        const body = await response.text()
+        const llmsUrl = `http://${hostname}/llms.txt`
+        expect(response.status).toBe(404)
+        expect(body).toContain(`[Alpha second](http://${hostname}/alpha.md)`)
+        expect(body).toContain(`[${llmsUrl}](${llmsUrl})`)
+    })
+
+    test("the .md 404 emits absolute links under a base path", async () => {
+        const response = await siteScope().run(
+            { basePath: "/help", publicOrigin: "https://docs.example" },
+            () =>
+                getDocsMarkdown({
+                    request: requestFor(hostname, "/alph.md"),
+                    params: { _splat: "alph" },
+                }),
+        )
+        const body = await response.text()
+        const root = "https://docs.example/help"
+        const llmsUrl = `${root}/llms.txt`
+        expect(response.status).toBe(404)
+        expect(body).toContain(`[Alpha second](${root}/alpha.md)`)
+        expect(body).toContain(`[${llmsUrl}](${llmsUrl})`)
+    })
+
+    test("the .md 404 leaves an external pointer absolute", async () => {
+        const response = await getDocsMarkdown({
+            request: requestFor(hostname, "/foru.md"),
+            params: { _splat: "foru" },
+        })
+        const body = await response.text()
+        const llmsUrl = `http://${hostname}/llms.txt`
+        expect(response.status).toBe(404)
+        expect(body).toContain(`[Forum](${FORUM_LINK})`)
+        expect(body).toContain(`[${llmsUrl}](${llmsUrl})`)
+        expect(body).not.toContain(`http://${hostname}/${FORUM_LINK}`)
+    })
+
     test("llms-full.txt caches each public root separately", async () => {
         const corpusAt = async (publicOrigin: string) =>
             siteScope().run({ basePath: "", publicOrigin }, async () =>

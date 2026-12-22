@@ -1,7 +1,8 @@
 import type { CommandName } from "just-bash"
 import { LRUCache } from "lru-cache"
 import { pageBreadcrumbs } from "./agent-content"
-import { basePath, withBase, withBaseInMarkdown } from "./base-path"
+import { basePath, withBase } from "./base-path"
+import { withBaseInMarkdown } from "./base-path-markdown"
 import {
     agentMarkdownForPages,
     type DocPage,

@@ -156,6 +156,8 @@ export async function queryDocsFilesystem(
                 const trail = pageBreadcrumbs(ctx, page)
                     .map((crumb) => crumb.name)
                     .join(" › ")
+                if (body !== undefined)
+                    await new Promise((resolve) => setImmediate(resolve))
                 return `# ${page.data.pageTitle}\n\n${trail ? `Section: ${trail}\n\n` : ""}${body === undefined ? `(This page is past the filesystem's size budget — read it with read_page: ${withBase(page.url)})\n` : withBaseInMarkdown(body, base)}`
             }
     }

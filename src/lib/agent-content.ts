@@ -661,7 +661,9 @@ export function buildLlmsFull(
                           chunk.map((page) => page.data.sourcePath),
                       )
                     : new Map<string, string>()
-                for (const page of chunk) {
+                for (const [index, page] of chunk.entries()) {
+                    if (index > 0)
+                        await new Promise((resolve) => setImmediate(resolve))
                     const body = bodies.get(page.data.sourcePath)
                     if (body === undefined)
                         throw new Error(

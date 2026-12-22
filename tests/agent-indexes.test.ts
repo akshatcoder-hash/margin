@@ -11,7 +11,8 @@ import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 import { z } from "zod"
 import { db, schema } from "@/db"
-import { htmlPageEtag } from "@/lib/agent-content"
+import { agentConfig } from "@/lib/agent.config"
+import { buildLlmsFull, htmlPageEtag } from "@/lib/agent-content"
 import { buildSitemapMarkdown, buildSitemapXml } from "@/lib/agent-surface"
 import { siteScope } from "@/lib/base-path"
 import { llmsFullResponse, llmsIndexResponse } from "@/lib/llms-index"
@@ -519,6 +520,34 @@ describe.skipIf(!hasDocsDb)("agent indexes", () => {
         expect(body).toContain(`[Forum](${FORUM_LINK})`)
         expect(body).toContain(`[${llmsUrl}](${llmsUrl})`)
         expect(body).not.toContain(`http://${hostname}/${FORUM_LINK}`)
+    })
+
+    test("llms-full assembly yields between pages", async () => {
+        const ctx = await resolveDocsContext(requestFor(hostname, "/"))
+        const job = buildLlmsFull(
+            ctx,
+            agentConfig.llmsFull.maxChars,
+            [],
+            `http://${hostname}`,
+        )
+        const iterator = job.chunks()
+        const first = await iterator.next()
+        expect(first.done).toBe(false)
+
+        let timerFired = false
+        setTimeout(() => {
+            timerFired = true
+        }, 0)
+        let chunks = first.done ? 0 : 1
+        for (;;) {
+            const step = await iterator.next()
+            if (step.done) break
+            chunks++
+        }
+        const result = await job.result
+        expect(result.includedCount).toBeGreaterThan(2)
+        expect(chunks).toBe(result.includedCount)
+        expect(timerFired).toBe(true)
     })
 
     test("llms-full.txt caches each public root separately", async () => {

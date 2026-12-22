@@ -805,16 +805,22 @@ Preview ingest never advances it. A deployed server selects its baked commit;
 development without a baked SHA selects the current pointer. Live status and
 version-readiness checks remain serving gates.
 
-`docs.json` OpenAPI references may be absolute HTTPS URLs as well as files in
-the documentation snapshot. Remote references are fetched before compilation
-on every ingest, so publishing a new documentation commit refreshes them and
+`docs.json` OpenAPI references and page-frontmatter operation references may
+use absolute HTTPS URLs as well as files in the documentation snapshot. Remote
+references are collected and deduplicated by exact URL before compilation on
+every ingest, so publishing a new documentation commit refreshes them and
 `--force` refreshes a reused commit; reusing a ready key does not fetch them.
-Only public HTTPS origins are admitted, with DNS answers and every redirect
-validated against public unicast ranges. Fetches have a 10 second timeout and
-a 10 MB response cap. A network failure, invalid body, or non-OpenAPI 3.x
-document produces an ingest warning rather than a hard failure. When the same
-exact URL has a successfully ingested copy in the database, ingest reuses the
-newest copy; otherwise it omits that remote specification.
+At most 16 unique remote specifications are admitted, at most four fetches run
+at once, and fetched response bytes plus any reused fallback copies share a
+32 MB aggregate input cap. Exceeding the count or aggregate size limit fails
+the ingest with an error naming the limit. Only public HTTPS origins are
+admitted, with DNS answers and every redirect validated against public unicast
+ranges. Fetches have a 10 second timeout and a 10 MB response cap. A network
+failure, invalid body, or non-OpenAPI 3.x document that does not breach those
+limits produces an ingest warning rather than a hard failure. When the same
+exact URL has a successfully ingested copy in the database and the failure
+was not a limit rejection, ingest reuses the newest copy if it stays within
+the aggregate cap; otherwise it omits that remote specification.
 
 ### 6.2 Authoritative storage and retention
 

@@ -191,7 +191,7 @@ API settings configure generated OpenAPI documentation. They do not turn a manua
 <ParamField body="api.openapi" type="string | object | array">
 Supported. Registers OpenAPI sources instead of relying on convention discovery. Sources can be repository paths or absolute HTTPS URLs, for example `"openapi.yaml"`, `"https://api.example.com/openapi.json"`, an array of source strings, or `{"source":"openapi.yaml","directory":"reference"}`. Navigation source fields determine placement when explicit navigation is present.
 
-Remote sources must use public HTTPS origins. Margin fetches them on every ingest, so each new docs commit refreshes the generated reference; `--force` refreshes a reused commit. A fetch failure or invalid spec produces an ingest warning. Margin reuses the newest successfully ingested copy for the exact URL when one exists, and skips the remote spec otherwise.
+Remote sources must use public HTTPS origins. Margin fetches them on every ingest, so each new docs commit refreshes the generated reference; `--force` refreshes a reused commit. Margin deduplicates exact URLs before applying the remote fetch limits: at most 16 unique remote sources, 32 MB of remote specification input in one ingest, and four concurrent fetches. Each response also keeps the 10 MB cap. The same admission rules and limits apply when page frontmatter names a remote source. Exceeding the count or aggregate size limit fails the ingest with an error naming the limit. For any other fetch failure or invalid spec, Margin reuses the newest successfully ingested copy for the exact URL when one exists, with an ingest warning, and skips the remote spec otherwise.
 </ParamField>
 
 <ParamField body="openapi" type="string | object | array">

@@ -85,7 +85,7 @@ For an existing file, edit only the intended fields and run the syntax check in 
 
 | API field | Type, compatibility, defaults, and constraints |
 | --- | --- |
-| `api.openapi` | Supported source string, array, or `{source,directory}`; example `openapi.yaml`; overrides convention discovery; navigation owns explicit placement. |
+| `api.openapi` | Supported source string, array, or `{source,directory}`; example `openapi.yaml`; absolute public HTTPS URLs are fetched at ingest; overrides convention discovery; navigation owns explicit placement. Exact URLs are deduplicated before limits of 16 unique remote sources, 32 MB combined remote input, 4 concurrent fetches, and 10 MB per response; count/aggregate excess fails ingest; page-frontmatter remote references share those rules. |
 | `openapi` | Supported legacy array of source strings or `{id,spec,label?,path?}`; label defaults `API Reference`, path defaults `api-reference`; id maximum 64, lowercase letters/digits/hyphens, starts alphanumeric; avoid duplicate specs. |
 | `api.playground` | Adapted object; display enum `interactive` (default), `simple`, `none`, `auth`; auth behaves as none; proxy boolean default true via `/api/proxy`, restricted to spec servers; credentials boolean default false and effective only with proxy false. |
 | `api.params` | Adapted object; expanded enum `all`/`closed`; post string array is Ignored with `unsupported_field`. |

@@ -74,7 +74,7 @@ The fields below control page metadata and behavior. Omitted values use the defa
 | `provenance` | `true` or object with `sourceUrl` | Unset. With site-level `x-margin.seo.provenance` configured, declares an upstream source. `true` uses the site's source base URL; `sourceUrl` supplies an absolute public HTTP(S) URL. Neither changes the canonical URL. |
 | `contextual` | Object with optional `options` array and `display` | Inherits the site's contextual menu. A page override replaces the site setting. `options` accepts strings or custom-option objects; `display` accepts `header` or `toc`. Use `options: []` to disable the menu on this page. |
 
-Unknown frontmatter keys are retained, but retention does not give them built-in behavior. Invalid known fields are dropped with a `field_invalid` warning and use their derived defaults. An unresolved `openapi` reference produces an `openapi_ref_unresolved` warning and leaves the page without its API console.
+Unknown frontmatter keys are retained, but retention does not give them built-in behavior. Invalid known fields are dropped with a `field_invalid` warning and use their derived defaults. An unresolved `openapi` reference produces an `openapi_ref_unresolved` warning and leaves the page without its API console. A frontmatter spec path can be a repository path or an absolute public HTTPS OpenAPI URL; remote references use the same ingest admission rules and fetch limits as `api.openapi` remote sources.
 
 ## Hide a page from navigation
 

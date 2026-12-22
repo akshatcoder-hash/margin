@@ -45,6 +45,7 @@ import {
     deleteDoomedVersionBlobs,
     deleteUnreferencedBlobs,
     INLINE_VERSION_BYTES,
+    MAX_REMOTE_OPENAPI_SPECS,
     type PersistSearchCorpus,
     persistDocsVersion,
     readDocsDir,
@@ -248,8 +249,9 @@ async function ingest(input: {
     let persisted = false
     try {
         const remoteSpecUrls = collectRemoteOpenapiSpecUrls(files)
+        const fallbackUrls = remoteSpecUrls.slice(0, MAX_REMOTE_OPENAPI_SPECS)
         const fallbackRows =
-            remoteSpecUrls.length === 0
+            fallbackUrls.length === 0
                 ? []
                 : await db
                       .select({
@@ -262,7 +264,7 @@ async function ingest(input: {
                               eq(schema.docsOpenapiDocument.siteId, site.id),
                               inArray(
                                   schema.docsOpenapiDocument.sourcePath,
-                                  remoteSpecUrls,
+                                  fallbackUrls,
                               ),
                           ),
                       )

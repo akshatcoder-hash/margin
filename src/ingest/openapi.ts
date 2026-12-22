@@ -112,10 +112,10 @@ interface ResolvedSpec {
     origin: "config" | "nav" | "convention" | "frontmatter"
 }
 
-/** Network-fetched remote spec input, keyed by the exact docs.json URL. */
+/** Network-fetched remote spec input, keyed by the exact source URL. */
 export type RemoteOpenapiSpecResolution =
     | { ok: true; content: string; warning?: string }
-    | { ok: false; reason: string }
+    | { ok: false; reason: string; limit?: true }
 
 /**
  * Slug id for a spec registered by path (nav string refs, page frontmatter
@@ -867,12 +867,19 @@ export async function compileOpenapiDocs(
             continue
         }
         if (resolution && !resolution.ok) {
-            diagnostics.push({
-                code: "openapi_ref_unresolved",
-                severity: "warn",
-                message: `remote OpenAPI spec fetch failed: ${resolution.reason}`,
-                path: spec.sourcePath,
-            })
+            if (resolution.limit) {
+                violations.push({
+                    path: spec.sourcePath,
+                    message: resolution.reason,
+                })
+            } else {
+                diagnostics.push({
+                    code: "openapi_ref_unresolved",
+                    severity: "warn",
+                    message: `remote OpenAPI spec fetch failed: ${resolution.reason}`,
+                    path: spec.sourcePath,
+                })
+            }
             continue
         }
         if (resolution?.ok && resolution.warning) {

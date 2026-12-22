@@ -40,6 +40,7 @@ export { DOCS_PIPELINE_VERSION } from "./pipeline-version"
 export { resolveRemoteBrandingAssets } from "./remote-assets"
 export {
     collectRemoteOpenapiSpecUrls,
+    MAX_REMOTE_OPENAPI_SPECS,
     resolveRemoteOpenapiSpecs,
 } from "./remote-openapi"
 export { type DocsSnapshotFile, readDocsDir } from "./snapshot"

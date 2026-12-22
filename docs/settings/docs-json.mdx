@@ -175,7 +175,7 @@ Modifiers belong on a node, not beside `navigation`. Use only modifiers appropri
 </ParamField>
 
 <ParamField body="navigation source fields" type="object">
-`openapi` is supported on groups, tabs, anchors, versions, languages, products, and menu items. Supply a source string, or `{"source":"openapi.yaml","directory":"reference"}`. Under an OpenAPI-bearing node, a page string such as `"GET /users"` resolves to the generated operation page. Generated API pages not referenced by explicit navigation remain URL-reachable but hidden, with an `openapi_orphaned` diagnostic.
+`openapi` is supported on groups, tabs, anchors, versions, languages, products, and menu items. Supply a source string, or `{"source":"openapi.yaml","directory":"reference"}`. Sources can be repository paths or absolute HTTPS OpenAPI URLs. Under an OpenAPI-bearing node, a page string such as `"GET /users"` resolves to the generated operation page. Generated API pages not referenced by explicit navigation remain URL-reachable but hidden, with an `openapi_orphaned` diagnostic.
 
 `asyncapi` and `graphql` navigation sources are ignored and diagnosed. `sdk` is adapted for local TypeDoc JSON artifacts using `{"format":"typedoc","source":"reference.json","directory":"sdk"}`. TypeDoc generation accepts at most 500 pages and a 30 MB artifact. Formats `docfx`, `javadoc`, `sphinx`, and `phpdoc`, and remote SDK artifact sources, do not generate pages.
 </ParamField>
@@ -189,11 +189,13 @@ Supported when the entire referenced node is `{"$ref":"./navigation.json"}`. Ref
 API settings configure generated OpenAPI documentation. They do not turn a manual MDX page into an API console.
 
 <ParamField body="api.openapi" type="string | object | array">
-Supported. Registers OpenAPI sources instead of relying on convention discovery. Example: `"openapi.yaml"`, an array of source strings, or `{"source":"openapi.yaml","directory":"reference"}`. Navigation source fields determine placement when explicit navigation is present.
+Supported. Registers OpenAPI sources instead of relying on convention discovery. Sources can be repository paths or absolute HTTPS URLs, for example `"openapi.yaml"`, `"https://api.example.com/openapi.json"`, an array of source strings, or `{"source":"openapi.yaml","directory":"reference"}`. Navigation source fields determine placement when explicit navigation is present.
+
+Remote sources must use public HTTPS origins. Margin fetches them on every ingest, so each new docs commit refreshes the generated reference; `--force` refreshes a reused commit. A fetch failure or invalid spec produces an ingest warning. Margin reuses the newest successfully ingested copy for the exact URL when one exists, and skips the remote spec otherwise.
 </ParamField>
 
-<ParamField body="openapi" type="array">
-Supported legacy registration form. Each entry is a source string or an object with required `id` and `spec`, plus optional `label` and `path`. Example: `[{"id":"public","spec":"openapi.yaml","label":"Public API","path":"reference"}]`. `label` defaults to `API Reference`; `path` defaults to `api-reference`. IDs contain lowercase letters, digits, and hyphens, start with a letter or digit, and are at most 64 characters. Do not register the same specification twice.
+<ParamField body="openapi" type="string | object | array">
+Supported legacy registration form. Supply one source string, one object, or an array of entries. A string is a repository path or absolute HTTPS OpenAPI URL. An object either uses `source` and optional `directory`, or uses required `id` and `spec` plus optional `label` and `path`. Example: `[{"id":"public","spec":"openapi.yaml","label":"Public API","path":"reference"}]`. `label` defaults to `API Reference`; `path` defaults to `api-reference`. IDs contain lowercase letters, digits, and hyphens, start with a letter or digit, and are at most 64 characters. Do not register the same specification twice.
 </ParamField>
 
 <ParamField body="api.playground" type="object">

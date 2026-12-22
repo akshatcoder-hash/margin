@@ -805,6 +805,17 @@ Preview ingest never advances it. A deployed server selects its baked commit;
 development without a baked SHA selects the current pointer. Live status and
 version-readiness checks remain serving gates.
 
+`docs.json` OpenAPI references may be absolute HTTPS URLs as well as files in
+the documentation snapshot. Remote references are fetched before compilation
+on every ingest, so publishing a new documentation commit refreshes them and
+`--force` refreshes a reused commit; reusing a ready key does not fetch them.
+Only public HTTPS origins are admitted, with DNS answers and every redirect
+validated against public unicast ranges. Fetches have a 10 second timeout and
+a 10 MB response cap. A network failure, invalid body, or non-OpenAPI 3.x
+document produces an ingest warning rather than a hard failure. When the same
+exact URL has a successfully ingested copy in the database, ingest reuses the
+newest copy; otherwise it omits that remote specification.
+
 ### 6.2 Authoritative storage and retention
 
 The schema under `src/db/schema/` defines `docs_site`, `docs_content_version`,

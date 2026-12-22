@@ -13,7 +13,7 @@ import { type PreparedAsset, prepareAssets } from "./assets"
  */
 let undiciModule: Promise<typeof import("undici")> | null = null
 export function loadUndici(): Promise<typeof import("undici")> {
-    undiciModule ??= import("undici")
+    undiciModule ??= import("undici/index.js")
     return undiciModule
 }
 

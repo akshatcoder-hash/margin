@@ -13,6 +13,7 @@ import {
     truncateSync,
     writeFileSync,
 } from "node:fs"
+import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { promisify } from "node:util"
@@ -46,11 +47,19 @@ const fixtures = readdirSync(resolve(root, "tests/fixtures"), {
     .map((entry) => entry.name)
 
 /** Run the CLI with only the variables this suite chooses. */
-const ingest = async (args: string[], env: Record<string, string> = {}) => {
+const ingest = async (
+    args: string[],
+    env: Record<string, string> = {},
+    preloads: string[] = [],
+) => {
     try {
         const { stdout, stderr } = await promisify(execFile)(
             "bun",
-            ["scripts/ingest.ts", ...args],
+            [
+                ...preloads.flatMap((file) => ["--preload", file]),
+                "scripts/ingest.ts",
+                ...args,
+            ],
             {
                 cwd: root,
                 env: {
@@ -393,5 +402,102 @@ describe.skipIf(!adminUrl)("scripts/ingest.ts", () => {
         expect(versions.map((v) => v.status)).toEqual(["failed"])
         expect(versions[0]?.error).toContain("- `meta.json`: invalid JSON")
         expect((await siteOf("broken")).current_version_id).toBeNull()
+    }, 60_000)
+
+    it("reuses the last good remote OpenAPI copy through a forced ingest", async () => {
+        const docs = mkdtempSync(join(scratch, "remote-openapi-"))
+        const specUrl = "https://example.com/openapi.json"
+        const spec = JSON.stringify({
+            openapi: "3.1.0",
+            info: { title: "Fixture API", version: "1.0.0" },
+            paths: {
+                "/ping": {
+                    get: {
+                        operationId: "ping",
+                        summary: "Ping",
+                        responses: { "200": { description: "OK" } },
+                    },
+                },
+            },
+        })
+        writeFileSync(
+            join(docs, "docs.json"),
+            JSON.stringify({ name: "Remote OpenAPI", openapi: specUrl }),
+        )
+        writeFileSync(join(docs, "index.mdx"), "# Home\n\nBody.\n")
+
+        let unavailable = false
+        const server = createServer((_request, response) => {
+            if (unavailable) {
+                response.writeHead(503)
+                response.end("unavailable")
+                return
+            }
+            response.writeHead(200, { "content-type": "application/json" })
+            response.end(spec)
+        })
+        await new Promise<void>((resolveListen, rejectListen) => {
+            server.once("error", rejectListen)
+            server.listen(0, "127.0.0.1", resolveListen)
+        })
+
+        try {
+            const address = server.address()
+            if (address === null || typeof address === "string")
+                throw new Error("fixture server has no port")
+            const env = {
+                REMOTE_OPENAPI_TEST_FETCH_URL: `http://127.0.0.1:${address.port}/openapi.json`,
+            }
+            const preload = [
+                resolve(root, "tests/ingest/remote-openapi-test-preload.ts"),
+            ]
+            const args = [
+                "--dir",
+                docs,
+                "--slug",
+                "remote-openapi-fallback",
+                "--sha",
+                "9".repeat(40),
+            ]
+            const first = await ingest(args, env, preload)
+            expect(first).toMatchObject({ code: 0 })
+            const [initial, ...initialRest] = await versionsOf(
+                "remote-openapi-fallback",
+            )
+            expect(initialRest).toEqual([])
+            expect(initial?.status).toBe("ready")
+
+            const openapiPagesOf = async (versionId: string) =>
+                z
+                    .array(z.object({ title: z.string() }))
+                    .parse(
+                        await query(
+                            "select title from docs_page where version_id = $1 and kind = 'openapi' order by path",
+                            [versionId],
+                        ),
+                    )
+                    .map((page) => page.title)
+            const initialPages = await openapiPagesOf(initial?.id ?? "")
+            expect(initialPages).toContain("Ping")
+
+            unavailable = true
+            const forced = await ingest([...args, "--force"], env, preload)
+            expect(forced).toMatchObject({ code: 0 })
+            expect(forced.output).toContain("reusing the last good copy")
+
+            const [replacement, ...replacementRest] = await versionsOf(
+                "remote-openapi-fallback",
+            )
+            expect(replacementRest).toEqual([])
+            expect(replacement?.status).toBe("ready")
+            expect(replacement?.id).not.toBe(initial?.id)
+            expect(await openapiPagesOf(replacement?.id ?? "")).toEqual(
+                initialPages,
+            )
+        } finally {
+            await new Promise<void>((resolveClose) => {
+                server.close(() => resolveClose())
+            })
+        }
     }, 60_000)
 })

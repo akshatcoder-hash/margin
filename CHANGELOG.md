@@ -7,6 +7,11 @@ Semantic Versioning once a stable public API is published.
 
 ### Added
 
+- `docs.json` OpenAPI references can be absolute HTTPS URLs. Margin fetches
+  public remote specs on every ingest — on each new docs commit, or with
+  `--force` for a reused commit — and falls back to the newest successfully
+  ingested copy when a fetch fails or the response is not a valid OpenAPI 3.x
+  document.
 - `SiteResolution.noindex` keeps a site out of search results while it
   serves readers as usual: every response the site serves, from any route,
   carries `X-Robots-Tag: noindex` and keeps its cache headers. It defaults

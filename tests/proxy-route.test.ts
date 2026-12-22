@@ -9,6 +9,7 @@ import {
     it,
     vi,
 } from "vitest"
+import { z } from "zod"
 
 /**
  * /api/proxy relays the API playground to the tenant's own servers, so the
@@ -23,6 +24,26 @@ vi.hoisted(() => {
     vi.stubEnv("POSTHOG_KEY", "phc_proxy_route_test")
     vi.stubEnv("POSTHOG_HOST", "http://127.0.0.1:9")
 })
+
+const seams = vi.hoisted((): { startConfig: unknown } => ({
+    startConfig: undefined,
+}))
+
+// Captures the real middleware chain out of src/start, as in
+// security-headers.test.ts, so the final response headers are what a
+// visitor's browser receives.
+vi.mock("@tanstack/react-start", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@tanstack/react-start")>()),
+    createStart: (factory: () => unknown) => {
+        const config = factory()
+        seams.startConfig = config
+        return config
+    },
+}))
+vi.mock("@tanstack/react-start/server", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@tanstack/react-start/server")>()),
+    getRequest: () => new Request("https://docs.test.invalid/"),
+}))
 
 vi.mock("node:dns", async (importOriginal) => {
     const actual = await importOriginal<typeof import("node:dns")>()
@@ -97,6 +118,17 @@ async function listen(): Promise<string> {
         if (redirect) {
             res.writeHead(redirect[0], { location: redirect[1] })
             res.end()
+            return
+        }
+        if (req.url === "/csp") {
+            // The tenant's own API answers with its own policy headers,
+            // none of which may govern the docs origin's response.
+            res.writeHead(200, {
+                "content-type": "application/json",
+                "content-security-policy": "frame-ancestors *",
+                "content-security-policy-report-only": "frame-ancestors *",
+            })
+            res.end('{"ok":true}')
             return
         }
         res.writeHead(200, { "content-type": "application/json" })
@@ -213,6 +245,36 @@ async function proxy(
 /** Loopback stands in for the tenant's public API. */
 const admitLoopback = () =>
     publicAddress.mockImplementation((address) => address === "127.0.0.1")
+
+const middlewareSchema = z.object({
+    options: z.object({
+        server: z.custom<
+            (args: {
+                next: () => Promise<unknown>
+                request: Request
+            }) => Promise<unknown>
+        >((value) => typeof value === "function"),
+    }),
+})
+
+async function securityHeadersMiddleware() {
+    await import("../src/start")
+    const config = z
+        .object({ requestMiddleware: z.array(z.unknown()).min(3) })
+        .parse(seams.startConfig)
+    return middlewareSchema.parse(config.requestMiddleware[2])
+}
+
+async function throughSecurityHeaders(request: Request, response: Response) {
+    const middleware = await securityHeadersMiddleware()
+    const result = z.object({ response: z.instanceof(Response) }).parse(
+        await middleware.options.server({
+            next: async () => ({ response }),
+            request,
+        }),
+    )
+    return result.response
+}
 
 describe("API playground proxy", () => {
     it("forwards only the headers the playground sends and the spec declares", async () => {
@@ -358,6 +420,24 @@ describe("API playground proxy", () => {
         expect(landed).toMatchObject({ "user-agent": "reader-browser" })
         for (const name of ["authorization", "x-api-key", "cookie"])
             expect(landed).not.toHaveProperty(name)
+    })
+
+    it("answers the baseline policy when the upstream sends its own", async () => {
+        admitLoopback()
+
+        const response = await proxy(`${origin}/csp`)
+
+        expect(response.status).toBe(200)
+        const final = await throughSecurityHeaders(
+            new Request("https://acme.docs.test/api/proxy"),
+            response,
+        )
+        expect(final.headers.get("Content-Security-Policy")).toBe(
+            "frame-ancestors 'none'",
+        )
+        expect(
+            final.headers.get("Content-Security-Policy-Report-Only"),
+        ).toBeNull()
     })
 
     // Regression: an unencodable cookie threw out of the handler (a 500 and

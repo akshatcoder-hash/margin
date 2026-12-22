@@ -197,10 +197,14 @@ async function handleProxy({ request }: { request: Request }) {
             if (!REDIRECT_STATUSES.has(upstream.status) || !next) {
                 // undici has already decoded the body; the browser must not
                 // decode it again, and CORS is the docs origin's, not
-                // upstream's.
+                // upstream's. The upstream's own content security policy is
+                // the tenant API's, never the docs origin's: dropping it
+                // here lets the security middleware stamp the baseline.
                 const responseHeaders = new Headers([...upstream.headers])
                 responseHeaders.delete("content-encoding")
                 responseHeaders.delete("content-length")
+                responseHeaders.delete("content-security-policy")
+                responseHeaders.delete("content-security-policy-report-only")
                 for (const name of [...responseHeaders.keys()])
                     if (name.startsWith("access-control-"))
                         responseHeaders.delete(name)

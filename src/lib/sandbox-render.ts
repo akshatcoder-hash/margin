@@ -66,6 +66,9 @@ export type SandboxRenderResult =
       }
 
 export const SANDBOX_RENDER_TIMEOUT_MS = 250
+/** Wall-clock limit for evaluation plus the copy back to the host. The grace
+ * leaves the isolate's own timeout as the normal execution-failure path. */
+export const SANDBOX_RENDER_HOST_DEADLINE_MS = SANDBOX_RENDER_TIMEOUT_MS + 250
 export const SANDBOX_MEMORY_LIMIT_MB = 128
 /** Longest HTML string (UTF-16 code units, ~bytes for markup) that may be
  * copied out of the isolate; longer output fails as `oversized` inside it. */
@@ -135,6 +138,7 @@ const FAILURE_ENTRY_BYTES = 64
 const sandboxOutputSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("html"), html: z.string() }),
     z.object({ kind: z.literal("oversized"), length: z.number() }),
+    z.object({ kind: z.literal("error") }),
 ])
 
 let evaluations = 0
@@ -185,6 +189,7 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
         // Serialize through the shared isolate (see the module comment): the
         // turn settles either way, so a failed render never blocks the queue.
         let siteStage = false
+        let renderTimedOut = false
         const turn = queue.then(async (): Promise<SandboxRenderResult> => {
             // Lazy: the native addon loads on first use, so a host without the
             // prebuilt binary degrades to the client-only path rather than
@@ -221,31 +226,78 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                 // is the site's — classified by this stage marker, never by
                 // attacker-controlled message text.
                 siteStage = true
+                // The host deadline covers evaluation and the copy back. Once
+                // it expires the old isolate is discarded and its late
+                // settlement is ignored.
                 const output = sandboxOutputSchema.parse(
-                    await context.evalClosure(
-                        "return __renderMdx($0, $1, $2, $3, $4, $5)",
-                        [
-                            input.compiledJs,
-                            input.pageUrl,
-                            SANDBOX_MAX_HTML_BYTES,
-                            input.variations,
-                            input.locale ?? null,
-                            input.basePath ?? "",
-                        ],
-                        {
-                            timeout: SANDBOX_RENDER_TIMEOUT_MS,
-                            arguments: { copy: true },
-                            result: { copy: true },
-                        },
-                    ),
+                    await new Promise((resolve, reject) => {
+                        let settled = false
+                        const deadline = setTimeout(() => {
+                            if (settled) return
+                            settled = true
+                            renderTimedOut = true
+                            try {
+                                if (!isolate.isDisposed) isolate.dispose()
+                            } catch {}
+                            reject(new Error("Script execution timed out."))
+                        }, SANDBOX_RENDER_HOST_DEADLINE_MS)
+                        const settle = (complete: () => void): void => {
+                            if (settled) return
+                            settled = true
+                            clearTimeout(deadline)
+                            complete()
+                        }
+                        try {
+                            context
+                                .evalClosure(
+                                    "return __renderMdx($0, $1, $2, $3, $4, $5)",
+                                    [
+                                        input.compiledJs,
+                                        input.pageUrl,
+                                        SANDBOX_MAX_HTML_BYTES,
+                                        input.variations,
+                                        input.locale ?? null,
+                                        input.basePath ?? "",
+                                    ],
+                                    {
+                                        timeout: SANDBOX_RENDER_TIMEOUT_MS,
+                                        arguments: { copy: true },
+                                        result: { copy: true },
+                                    },
+                                )
+                                .then(
+                                    (value) => settle(() => resolve(value)),
+                                    (error) => settle(() => reject(error)),
+                                )
+                        } catch (error) {
+                            settle(() => reject(error))
+                        }
+                    }),
                 )
-                return output.kind === "html"
-                    ? { ok: true, html: output.html }
-                    : {
-                          ok: false,
-                          reason: "oversized",
-                          message: `rendered ${output.length} chars; limit ${SANDBOX_MAX_HTML_BYTES}`,
-                      }
+                if (output.kind === "html")
+                    return { ok: true, html: output.html }
+                if (output.kind === "oversized")
+                    return {
+                        ok: false,
+                        reason: "oversized",
+                        message: `rendered ${output.length} chars; limit ${SANDBOX_MAX_HTML_BYTES}`,
+                    }
+                return {
+                    ok: false,
+                    reason: "throw",
+                    message: "page render threw",
+                }
+            } catch (error) {
+                const message =
+                    error instanceof Error ? error.message : String(error)
+                if (
+                    siteStage &&
+                    /^Script execution timed out\.?$/i.test(message)
+                ) {
+                    renderTimedOut = true
+                    if (!isolate.isDisposed) isolate.dispose()
+                }
+                throw error
             } finally {
                 context.release()
             }
@@ -269,10 +321,10 @@ const memo = new LRUCache<string, SandboxRenderResult, SandboxRenderInput>({
                 ok: false,
                 reason: !siteStage
                     ? "unavailable"
-                    : disposed
-                      ? "memory"
-                      : /^Script execution timed out\.?$/i.test(message)
-                        ? "timeout"
+                    : renderTimedOut
+                      ? "timeout"
+                      : disposed
+                        ? "memory"
                         : "throw",
                 message: message.slice(0, 500),
             }

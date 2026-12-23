@@ -43,6 +43,7 @@ import { ChromeLocaleContext } from "@/lib/chrome-strings"
 export type SandboxRenderOutput =
     | { kind: "html"; html: string }
     | { kind: "oversized"; length: number }
+    | { kind: "error" }
 
 declare global {
     var __renderMdx: (
@@ -65,7 +66,7 @@ const params: Record<string, string> = {}
 
 type LinkProps = ComponentProps<"a"> & { prefetch?: boolean }
 
-globalThis.__renderMdx = (
+const renderMdx = (
     compiledJs: string,
     pageUrl: string,
     maxHtmlLength: number,
@@ -137,4 +138,28 @@ globalThis.__renderMdx = (
     if (html.length > maxHtmlLength)
         return { kind: "oversized", length: html.length }
     return { kind: "html", html }
+}
+
+globalThis.__renderMdx = (
+    compiledJs: string,
+    pageUrl: string,
+    maxHtmlLength: number,
+    variations: readonly VariationOption[] | null,
+    locale: string | null,
+    basePath: string,
+): SandboxRenderOutput => {
+    try {
+        return renderMdx(
+            compiledJs,
+            pageUrl,
+            maxHtmlLength,
+            variations,
+            locale,
+            basePath,
+        )
+    } catch {
+        // The thrown value is page-controlled; copying or coercing it can run
+        // its getters. Return only a discriminator across the isolate boundary.
+        return { kind: "error" }
+    }
 }

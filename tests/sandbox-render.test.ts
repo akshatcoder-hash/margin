@@ -67,6 +67,18 @@ test.concurrent("a runaway expression fails as a timeout", async () => {
     expect(result).toMatchObject({ ok: false, reason: "timeout" })
 })
 
+test.concurrent("a slow render inside the execution budget completes", async () => {
+    const result = await renderMdxInSandbox({
+        compiledJs: `const started = Date.now(); while (Date.now() - started < 150) {}\n${compiledPage('"within budget"')}`,
+        pageUrl: "/within-budget",
+        cacheKey: "v-timeout:within-budget",
+        variations: null,
+        request,
+    })
+    expect(result).toMatchObject({ ok: true })
+    if (result.ok) expect(result.html).toContain("within budget")
+})
+
 test.concurrent("site code sees no host globals", async () => {
     const result = await renderMdxInSandbox({
         compiledJs: compiledPage(
@@ -92,8 +104,6 @@ test.concurrent("a thrown component error is reported, not rendered", async () =
         request,
     })
     expect(result).toMatchObject({ ok: false, reason: "throw" })
-    if (result.ok) throw new Error("expected a failure")
-    expect(result.message).toContain("boom")
 })
 
 test.concurrent("output over the HTML ceiling fails as oversized", async () => {

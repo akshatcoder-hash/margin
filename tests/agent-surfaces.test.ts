@@ -347,6 +347,7 @@ describe.skipIf(!hasDocsDb)("MCP server", () => {
     const toolText = z.object({
         structuredContent: z.object({
             stdout: z.string(),
+            stderr: z.string(),
             exitCode: z.number(),
         }),
     })
@@ -411,6 +412,18 @@ describe.skipIf(!hasDocsDb)("MCP server", () => {
                 }),
             )
             expect(removed.structuredContent.exitCode).not.toBe(0)
+            for (const command of ["awk", "sed", "jq"]) {
+                const refused = toolText.parse(
+                    await client.callTool({
+                        name: "query_docs_filesystem",
+                        arguments: { command: `${command} --help` },
+                    }),
+                )
+                expect(refused.structuredContent.exitCode).toBe(127)
+                expect(refused.structuredContent.stderr).toBe(
+                    `bash: ${command}: command not found\n`,
+                )
+            }
         } finally {
             await client.close()
             await dropSite(siteId)

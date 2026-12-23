@@ -360,6 +360,33 @@ describe.concurrent("server-boundary sanitization of snippet output", () => {
         expect(html).not.toContain("denied-marker")
     })
 
+    test("sanitizes the serialized snapshot in the browser's parse context", async () => {
+        const compiled = await compileDocs([
+            {
+                path: "index.mdx",
+                kind: "text",
+                content: [
+                    "<div dangerouslySetInnerHTML={{ __html: '<form><math><mtext></form><form><mglyph><iframe src=\"https://example.com/embed\"></math><img src=x onerror=window.__snapshotHandler=1>' }} />",
+                    "",
+                    "{String(42)}",
+                ].join("\n"),
+            },
+        ])
+        if (!compiled.ok) throw new Error(JSON.stringify(compiled.violations))
+        const compiledJs = compiled.pages[0]?.compiledJs
+        if (!compiledJs) throw new Error("expected an executable page")
+        const result = await renderMdxInSandbox({
+            compiledJs,
+            pageUrl: "/snapshot-reparse",
+            cacheKey: "v-sanitize:snapshot-reparse",
+            variations: null,
+            request,
+        })
+        if (!result.ok) throw new Error(result.message)
+        expect(result.html).not.toContain("onerror")
+        expect(result.html).not.toContain("window.__snapshotHandler")
+    })
+
     test("removes srcdoc from an https iframe", async () => {
         const html = await snippetMarkup
         expect(html).toContain('data-marker="srcdoc"')
@@ -372,6 +399,28 @@ describe.concurrent("server-boundary sanitization of snippet output", () => {
         expect(html).toContain('data-marker="srcdoc"')
         expect(html).not.toContain("insecure-frame")
     })
+})
+
+test.concurrent("a shared caller cache key does not serve another compiled body", async () => {
+    const shared = "v-cache-binding:shared"
+    const first = await renderMdxInSandbox({
+        compiledJs: compiledPage('"first page content"'),
+        pageUrl: "/cache-shared",
+        cacheKey: shared,
+        variations: null,
+        request,
+    })
+    const second = await renderMdxInSandbox({
+        compiledJs: compiledPage('"second page content"'),
+        pageUrl: "/cache-shared",
+        cacheKey: shared,
+        variations: null,
+        request,
+    })
+    if (!first.ok) throw new Error(first.message)
+    if (!second.ok) throw new Error(second.message)
+    expect(second.html).toContain("second page content")
+    expect(second.html).not.toContain("first page content")
 })
 
 // These read the module-wide evaluation counter and memo footprint, so they

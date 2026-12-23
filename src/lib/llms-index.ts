@@ -306,7 +306,12 @@ export async function llmsFullResponse(
     // chunk of bodies loads. The assembly is a shared, memoized job that
     // never touches this response — a client that disconnects mid-stream
     // only ends its own iterator, so other requests keep the corpus.
-    const job = buildLlmsFull(ctx, agentConfig.llmsFull.maxChars, prefix)
+    const job = buildLlmsFull(
+        ctx,
+        agentConfig.llmsFull.maxChars,
+        prefix,
+        siteUrlFromRequest(request),
+    )
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {

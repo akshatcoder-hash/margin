@@ -227,7 +227,7 @@ export async function getDocsAsset(input: {
         }
         if (asset.mimeType === "image/svg+xml")
             headers["Content-Security-Policy"] =
-                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
         headers["Accept-Ranges"] = "bytes"
         headers["Content-Length"] = String(bytes.byteLength)
         if (slice)
@@ -256,7 +256,7 @@ export async function getDocsAsset(input: {
             if (blob?.ok && blob.body) {
                 if (asset.mimeType === "image/svg+xml")
                     headers["Content-Security-Policy"] =
-                        "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+                        "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
                 return new Response(blob.body, { headers })
             }
         }

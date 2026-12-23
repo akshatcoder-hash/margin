@@ -297,7 +297,8 @@ const securityHeadersMiddleware = createMiddleware().server(
             )
             headers.set("X-Content-Type-Options", "nosniff")
             headers.set("X-Frame-Options", "DENY")
-            headers.set("Content-Security-Policy", "frame-ancestors 'none'")
+            if (!headers.has("Content-Security-Policy"))
+                headers.set("Content-Security-Policy", "frame-ancestors 'none'")
             headers.set("Referrer-Policy", "strict-origin-when-cross-origin")
             headers.set(
                 "Permissions-Policy",

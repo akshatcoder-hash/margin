@@ -31,6 +31,7 @@ import type { LanguageRegistration } from "shiki"
 import type { Plugin } from "unified"
 import { SKIP, visit } from "unist-util-visit"
 import { visitParents } from "unist-util-visit-parents"
+import type { VFile } from "vfile"
 import { z } from "zod"
 import {
     type AnchorNode,
@@ -387,6 +388,20 @@ function preprocessMdxSource(source: string): string {
     return source.replace(
         /^(#{1,6}[^\n]*?)\s*\{#([^}\s]+)\}[ \t]*$/gm,
         "$1 [#$2]",
+    )
+}
+
+// Fumadocs removes the leading frontmatter before parsing. Use that same
+// source and MDX tree so fences inside components and lists have exact ranges.
+function hasStrayFrontmatter(tree: Root, source: string): boolean {
+    if (!source.includes("---")) return false
+    const lines = source.split("\n")
+    visit(tree, "code", (node) => {
+        if (!node.position) return
+        lines.fill("", node.position.start.line - 1, node.position.end.line)
+    })
+    return /(^|\n)---\r?\n(?:[A-Za-z_][\w-]*:[^\n]*\r?\n)+---(\r?\n|$)/.test(
+        lines.join("\n"),
     )
 }
 
@@ -2572,31 +2587,10 @@ export async function compileDocs(
             continue
         }
 
-        // A `---` block with key: lines past the real frontmatter is almost
-        // always a stray frontmatter paste (seen in agent renditions) — in
-        // markdown it parses as a thematic break plus a setext heading whose
-        // text is the YAML lines, polluting the page and the agent markdown.
-        const pastFrontmatter = file.content.replace(
-            /^---\r?\n[\s\S]*?\r?\n---\r?\n?/,
-            "",
-        )
-        if (
-            /(^|\n)---\r?\n(?:[A-Za-z_][\w-]*:[^\n]*\r?\n)+---(\r?\n|$)/.test(
-                pastFrontmatter,
-            )
-        ) {
-            parsedConfig.diagnostics.push({
-                code: "content_suspect",
-                severity: "warn",
-                path: file.path,
-                message:
-                    "Mid-document '---' block looks like frontmatter; it renders as a horizontal rule plus a heading of the raw key: lines.",
-            })
-        }
-
         // Per-file compiler: our remark plugins close over per-file state
         // (violations list, mdast capture), and processor instances memoize
         // their plugin chain.
+        let strayFrontmatter = false
         const capturedMdasts: Root[] = []
         const capturedHasts: HastRoot[] = []
         // The human rendition stored as docs_page.source (see below).
@@ -2613,6 +2607,9 @@ export async function compileDocs(
             rehypeCodeOptions,
             remarkPlugins: (v) => [
                 ...(latexEnabled ? [remarkMath] : []),
+                () => (tree: Root, source: VFile) => {
+                    strayFrontmatter = hasStrayFrontmatter(tree, String(source))
+                },
                 remarkRewriteAssetReferences({
                     path: file.path,
                     assetHashes,
@@ -2799,6 +2796,16 @@ export async function compileDocs(
                 message: `MDX compile error: ${compileError instanceof Error ? compileError.message : String(compileError)}`,
             })
             continue
+        }
+
+        if (strayFrontmatter) {
+            parsedConfig.diagnostics.push({
+                code: "content_suspect",
+                severity: "warn",
+                path: file.path,
+                message:
+                    "Mid-document '---' block looks like frontmatter; it renders as a horizontal rule plus a heading of the raw key: lines.",
+            })
         }
 
         // Page-local export blocks compile like a .jsx snippet module and

@@ -16,6 +16,7 @@ import {
     skillFileResponse,
     skillsIndexBody,
 } from "@/lib/agent-skills"
+import { queryDocsFilesystem } from "@/lib/docs-filesystem"
 import {
     LLMS_INDEX_MAX_CHARS,
     llmsIndexResponse,
@@ -346,6 +347,7 @@ describe.skipIf(!hasDocsDb)("MCP server", () => {
     const toolText = z.object({
         structuredContent: z.object({
             stdout: z.string(),
+            stderr: z.string(),
             exitCode: z.number(),
         }),
     })
@@ -368,6 +370,30 @@ describe.skipIf(!hasDocsDb)("MCP server", () => {
         }
     })
 
+    test("query_docs_filesystem yields while scanning pages", async () => {
+        const { siteId, hostname } = await seedSite(basePages)
+        try {
+            const ctx = await resolveDocsContext(requestFor(hostname, "/"))
+            const warm = await queryDocsFilesystem(ctx, [], "cat /index.md", {})
+            expect(warm.exitCode).toBe(0)
+
+            let timerFired = false
+            setTimeout(() => {
+                timerFired = true
+            }, 0)
+            const result = await queryDocsFilesystem(
+                ctx,
+                [],
+                "cat /index.md /guide.md",
+                {},
+            )
+            expect(result.exitCode).toBe(0)
+            expect(timerFired).toBe(true)
+        } finally {
+            await dropSite(siteId)
+        }
+    })
+
     test("query_docs_filesystem refuses commands outside the read-only set", async () => {
         const { siteId, hostname } = await seedSite(basePages)
         const client = await connect(hostname)
@@ -386,6 +412,18 @@ describe.skipIf(!hasDocsDb)("MCP server", () => {
                 }),
             )
             expect(removed.structuredContent.exitCode).not.toBe(0)
+            for (const command of ["awk", "sed", "jq"]) {
+                const refused = toolText.parse(
+                    await client.callTool({
+                        name: "query_docs_filesystem",
+                        arguments: { command: `${command} --help` },
+                    }),
+                )
+                expect(refused.structuredContent.exitCode).toBe(127)
+                expect(refused.structuredContent.stderr).toBe(
+                    `bash: ${command}: command not found\n`,
+                )
+            }
         } finally {
             await client.close()
             await dropSite(siteId)

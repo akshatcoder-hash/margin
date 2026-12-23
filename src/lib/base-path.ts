@@ -39,11 +39,11 @@ import { originFromRequest } from "./shared"
  *   ("https://acme.com/docs"; "https://acme.com/" at the domain root). For
  *   URLs that name a page (canonical, hreflang, sitemap); a plain
  *   `${siteUrl}/file` join is fine for any other path.
- * - `withBaseInMarkdown(markdown, base)`: pure. Prefixes the root-relative
- *   link and image destinations of stored markdown (`](/x)`, `[ref]: /x`,
- *   `src="/x"`, `href="/x"`) outside code, fenced code inside blockquotes
- *   and list items included, for the agent surfaces that serve it. Stored
- *   markdown stays unprefixed.
+ * - `base-path-markdown.ts`'s `withBaseInMarkdown(markdown, base)`: pure.
+ *   Prefixes the root-relative link and image destinations of stored
+ *   markdown (`](/x)`, `[ref]: /x`, `src="/x"`, `href="/x"`) outside fenced
+ *   and indented code and code spans, for the agent surfaces that serve it.
+ *   Stored markdown stays unprefixed.
  * - `BasePathContext` / `useBasePath()`: components that also render in the
  *   SSR isolate (src/sandbox/render.tsx), which has no request scope and no
  *   document, read the base path through this context; unprovided, it falls
@@ -102,73 +102,4 @@ export const BasePathContext = createContext<string | null>(null)
 
 export function useBasePath(): string {
     return use(BasePathContext) ?? basePath()
-}
-
-// A destination that starts with one "/" (not "//" or "/\\", which name
-// another host), up to where the destination ends.
-const ROOT_RELATIVE = String.raw`\/(?![/\\])[^\s)"'>]*`
-// Each destination form names its lead and destination groups; inline code
-// matches neither and is left alone.
-const MARKDOWN_DESTINATION = new RegExp(
-    [
-        // Inline code.
-        "(?<ticks>`+)[\\s\\S]*?\\k<ticks>",
-        // [text](/x) and ![alt](/x), angle-bracketed or not.
-        String.raw`(?<linkLead>\]\(\s*<?)(?<link>${ROOT_RELATIVE})`,
-        // src="/x", href='/x' in inline HTML.
-        String.raw`(?<htmlLead>\b(?:src|href)\s*=\s*["'])(?<html>${ROOT_RELATIVE})`,
-        // [ref]: /x
-        String.raw`(?<refLead>^ {0,3}\[[^\]]+\]:\s*<?)(?<ref>${ROOT_RELATIVE})`,
-    ].join("|"),
-    "g",
-)
-
-// The blockquote markers, list markers and indentation a line's content
-// sits behind: a fence opens and closes after them.
-const CONTAINER_PREFIX =
-    /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/
-
-export function withBaseInMarkdown(markdown: string, base: string): string {
-    if (!base) return markdown
-    // The open fence, with how many blockquotes deep it opened.
-    let fence: { marker: string; quotes: number } | null = null
-    return markdown
-        .split("\n")
-        .map((line) => {
-            const container = CONTAINER_PREFIX.exec(line)?.[0] ?? ""
-            const quotes = container.split(">").length - 1
-            const content = line.slice(container.length)
-            const marker = /^(`{3,}|~{3,})/.exec(content)?.[1]
-            // A fence ends with the blockquote that holds it (a fence's
-            // lines are never lazy continuations).
-            if (fence !== null && quotes < fence.quotes) fence = null
-            if (fence !== null) {
-                // A closing fence: the same character, at least as long,
-                // and nothing else on the line.
-                if (
-                    marker?.[0] === fence.marker[0] &&
-                    marker.length >= fence.marker.length &&
-                    content.trim() === marker
-                )
-                    fence = null
-                return line
-            }
-            if (marker) {
-                fence = { marker, quotes }
-                return line
-            }
-            let prefixed = ""
-            let from = 0
-            for (const match of line.matchAll(MARKDOWN_DESTINATION)) {
-                const groups = match.groups ?? {}
-                const lead =
-                    groups.linkLead ?? groups.htmlLead ?? groups.refLead
-                const destination = groups.link ?? groups.html ?? groups.ref
-                if (lead === undefined || destination === undefined) continue
-                prefixed += `${line.slice(from, match.index)}${lead}${withBase(destination, base)}`
-                from = match.index + match[0].length
-            }
-            return `${prefixed}${line.slice(from)}`
-        })
-        .join("\n")
 }

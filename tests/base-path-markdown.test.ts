@@ -1,10 +1,10 @@
 /** The serve-time pass that puts a site's base path on the root-relative
- * destinations of stored markdown (lib/base-path.ts withBaseInMarkdown).
+ * destinations of stored markdown (lib/base-path-markdown.ts).
  * The built-server suite (base-path-e2e) proves a served .md carries it;
  * this table covers the destination forms and the code it must not touch. */
 
 import { describe, expect, it } from "vitest"
-import { withBaseInMarkdown } from "@/lib/base-path"
+import { withBaseInMarkdown } from "@/lib/base-path-markdown"
 
 describe("withBaseInMarkdown", () => {
     it.each([
@@ -42,8 +42,57 @@ describe("withBaseInMarkdown", () => {
             "Write `[x](/guides/a)` there.",
             "Write `[x](/guides/a)` there.",
         ],
+        [
+            "links beside inline code",
+            "[ref]: /outside-ref\n![before](/image) `[x](/inside)` [after](/after) [absolute](https://acme.test/a)",
+            "[ref]: /docs/outside-ref\n![before](/docs/image) `[x](/inside)` [after](/docs/after) [absolute](https://acme.test/a)",
+        ],
     ])("handles %s", (_name, markdown, expected) => {
         expect(withBaseInMarkdown(markdown, "/docs")).toBe(expected)
+    })
+
+    it("leaves a multi-line code span alone and resumes after it", () => {
+        const markdown = [
+            "[before](/before)",
+            "`code [link](/inside) ![image](/inside-img)",
+            "[ref]: /inside-ref",
+            '<img src="/inside-html">',
+            "end` [after](/after)",
+        ].join("\n")
+        expect(withBaseInMarkdown(markdown, "/docs")).toBe(
+            [
+                "[before](/docs/before)",
+                "`code [link](/inside) ![image](/inside-img)",
+                "[ref]: /inside-ref",
+                '<img src="/inside-html">',
+                "end` [after](/docs/after)",
+            ].join("\n"),
+        )
+    })
+
+    it("leaves indented code alone and resumes after it", () => {
+        const markdown = [
+            "[before](/before)",
+            "",
+            "    [inside](/inside)",
+            "    ![inside](/inside-img)",
+            "    [ref]: /inside-ref",
+            '    <img src="/inside-html">',
+            "",
+            "[after](/after)",
+        ].join("\n")
+        expect(withBaseInMarkdown(markdown, "/docs")).toBe(
+            [
+                "[before](/docs/before)",
+                "",
+                "    [inside](/inside)",
+                "    ![inside](/inside-img)",
+                "    [ref]: /inside-ref",
+                '    <img src="/inside-html">',
+                "",
+                "[after](/docs/after)",
+            ].join("\n"),
+        )
     })
 
     it("leaves fenced code alone and resumes after the fence", () => {

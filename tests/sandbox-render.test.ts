@@ -364,6 +364,28 @@ describe.concurrent("server-boundary sanitization of snippet output", () => {
     })
 })
 
+test.concurrent("a shared caller cache key does not serve another compiled body", async () => {
+    const shared = "v-cache-binding:shared"
+    const first = await renderMdxInSandbox({
+        compiledJs: compiledPage('"first page content"'),
+        pageUrl: "/cache-shared",
+        cacheKey: shared,
+        variations: null,
+        request,
+    })
+    const second = await renderMdxInSandbox({
+        compiledJs: compiledPage('"second page content"'),
+        pageUrl: "/cache-shared",
+        cacheKey: shared,
+        variations: null,
+        request,
+    })
+    if (!first.ok) throw new Error(first.message)
+    if (!second.ok) throw new Error(second.message)
+    expect(second.html).toContain("second page content")
+    expect(second.html).not.toContain("first page content")
+})
+
 // These read the module-wide evaluation counter and memo footprint, so they
 // run after the concurrent batch above has settled and one at a time.
 describe("memoization", () => {

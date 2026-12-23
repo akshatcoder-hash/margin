@@ -134,7 +134,12 @@ export async function getAgentContext(input: {
         .where(pageRow)
         .limit(1)
     if (!row) throw new Error(`no docs_page row for ${page.data.sourcePath}`)
-    const markdown = await getLLMText(ctx, page, row.markdown)
+    const markdown = await getLLMText(
+        ctx,
+        page,
+        row.markdown,
+        siteUrlFromRequest(request),
+    )
     const bundle = {
         ...identityFields,
         headings: structuredDataSchema.parse(row.structuredData).headings,

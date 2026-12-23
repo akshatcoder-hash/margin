@@ -132,12 +132,12 @@ export async function getDocsMarkdown(input: {
                         text && text.length > 160
                             ? `${text.slice(0, cut > 0 ? cut : 160)}…`
                             : text
-                    return `- [${c.title}](${withBase(c.markdownUrl)})${clipped ? `: ${clipped}` : ""}`
+                    return `- [${c.title}](${withBase(c.markdownUrl, siteUrl)})${clipped ? `: ${clipped}` : ""}`
                 })
                 .join("\n") +
             "\n" +
             (isSurfaceEnabled("llms")
-                ? `\nAll pages: [${withBase("/llms.txt")}](${withBase("/llms.txt")})\n`
+                ? `\nAll pages: [${withBase("/llms.txt", siteUrl)}](${withBase("/llms.txt", siteUrl)})\n`
                 : "")
         // Shared policy like the 200: content is immutable per version and
         // the publish purge clears the cache tag when the page appears.
@@ -177,7 +177,7 @@ export async function getDocsMarkdown(input: {
             (settings.indexPreamble
                 ? indexPreamble(ctx, siteUrl, page, slugs)
                 : "") +
-            (await getLLMText(ctx, page)),
+            (await getLLMText(ctx, page, undefined, siteUrl)),
         { headers },
     )
 }

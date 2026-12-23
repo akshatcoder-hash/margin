@@ -16,6 +16,7 @@ import {
     skillFileResponse,
     skillsIndexBody,
 } from "@/lib/agent-skills"
+import { queryDocsFilesystem } from "@/lib/docs-filesystem"
 import {
     LLMS_INDEX_MAX_CHARS,
     llmsIndexResponse,
@@ -365,6 +366,30 @@ describe.skipIf(!hasDocsDb)("MCP server", () => {
             expect(result.structuredContent.stdout.trim()).toBe("/guide.md")
         } finally {
             await client.close()
+            await dropSite(siteId)
+        }
+    })
+
+    test("query_docs_filesystem yields while scanning pages", async () => {
+        const { siteId, hostname } = await seedSite(basePages)
+        try {
+            const ctx = await resolveDocsContext(requestFor(hostname, "/"))
+            const warm = await queryDocsFilesystem(ctx, [], "cat /index.md", {})
+            expect(warm.exitCode).toBe(0)
+
+            let timerFired = false
+            setTimeout(() => {
+                timerFired = true
+            }, 0)
+            const result = await queryDocsFilesystem(
+                ctx,
+                [],
+                "cat /index.md /guide.md",
+                {},
+            )
+            expect(result.exitCode).toBe(0)
+            expect(timerFired).toBe(true)
+        } finally {
             await dropSite(siteId)
         }
     })

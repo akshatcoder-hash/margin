@@ -493,26 +493,18 @@ describe.skipIf(!existsSync(SERVER_ENTRY) || !env.DATABASE_URL)(
             expect(await response.text()).toContain("Moved Guide")
         })
 
-        it.each([
-            {
-                link: "the markdown 404's closest pages",
-                path: "/guid.md",
-                expected: "](/help/guide.md)",
-            },
-            {
-                link: "the markdown 404's index",
-                path: "/guid.md",
-                expected: "[/help/llms.txt](/help/llms.txt)",
-            },
-            {
-                link: "the PDF 404's closest pages",
-                path: "/guid.pdf",
-                expected: "(/help/guide)",
-            },
-        ])("links $link under the base path", async ({ path, expected }) => {
-            const response = await fetch(`${site}${path}`)
+        it("links the markdown 404 to absolute URLs under the base path", async () => {
+            const response = await fetch(`${site}/guid.md`)
+            const body = await response.text()
             expect(response.status).toBe(404)
-            expect(await response.text()).toContain(expected)
+            expect(body).toContain(`](${site}/guide.md)`)
+            expect(body).toContain(`[${site}/llms.txt](${site}/llms.txt)`)
+        })
+
+        it("links the PDF 404's closest pages under the base path", async () => {
+            const response = await fetch(`${site}/guid.pdf`)
+            expect(response.status).toBe(404)
+            expect(await response.text()).toContain("(/help/guide)")
         })
 
         it("spells the site root as the bare base path", async () => {
@@ -550,8 +542,8 @@ describe.skipIf(!existsSync(SERVER_ENTRY) || !env.DATABASE_URL)(
             const llms = await (await fetch(`${site}/llms.txt`)).text()
             expect(llms).toContain(`(${site}/guide.md)`)
             const markdown = await (await fetch(`${site}/index.md`)).text()
-            expect(markdown).toContain("[the guide](/help/guide)")
-            expect(markdown).toContain("![pixel](/help/_assets/")
+            expect(markdown).toContain(`[the guide](${site}/guide)`)
+            expect(markdown).toContain(`![pixel](${site}/_assets/`)
             expect(markdown).toContain("[in code](/guide)")
         })
 

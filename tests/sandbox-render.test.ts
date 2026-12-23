@@ -350,6 +350,33 @@ describe.concurrent("server-boundary sanitization of snippet output", () => {
         expect(html).not.toContain("denied-marker")
     })
 
+    test("sanitizes the serialized snapshot in the browser's parse context", async () => {
+        const compiled = await compileDocs([
+            {
+                path: "index.mdx",
+                kind: "text",
+                content: [
+                    "<div dangerouslySetInnerHTML={{ __html: '<form><math><mtext></form><form><mglyph><iframe src=\"https://example.com/embed\"></math><img src=x onerror=window.__snapshotHandler=1>' }} />",
+                    "",
+                    "{String(42)}",
+                ].join("\n"),
+            },
+        ])
+        if (!compiled.ok) throw new Error(JSON.stringify(compiled.violations))
+        const compiledJs = compiled.pages[0]?.compiledJs
+        if (!compiledJs) throw new Error("expected an executable page")
+        const result = await renderMdxInSandbox({
+            compiledJs,
+            pageUrl: "/snapshot-reparse",
+            cacheKey: "v-sanitize:snapshot-reparse",
+            variations: null,
+            request,
+        })
+        if (!result.ok) throw new Error(result.message)
+        expect(result.html).not.toContain("onerror")
+        expect(result.html).not.toContain("window.__snapshotHandler")
+    })
+
     test("removes srcdoc from an https iframe", async () => {
         const html = await snippetMarkup
         expect(html).toContain('data-marker="srcdoc"')

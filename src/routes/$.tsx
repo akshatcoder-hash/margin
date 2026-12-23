@@ -909,7 +909,7 @@ const serverLoader = createServerFn({
                       compiledJs: artifacts.body.compiledJs,
                       pageUrl: pathname,
                       basePath: basePath(),
-                      cacheKey: `${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`,
+                      cacheKey: `${ctx.site.id}:${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`,
                       variations:
                           (await layoutConfig)?.variations?.options ?? null,
                       // The root loader's `language` rule.
@@ -929,7 +929,7 @@ const serverLoader = createServerFn({
         const declinedHtml =
             sandbox && !sandbox.ok
                 ? await renderDeclinedFallback({
-                      cacheKey: `${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`,
+                      cacheKey: `${ctx.site.id}:${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`,
                       basePath: basePath(),
                       description: page.data.description ?? null,
                       markdown: () => page.data.getText("processed"),

@@ -29,6 +29,7 @@
  * isolation) costs far more than the render itself.
  */
 
+import { createHash } from "node:crypto"
 import bundle from "virtual:sandbox-render-bundle"
 import type { RootContent } from "hast"
 import { fromHtml } from "hast-util-from-html"
@@ -148,9 +149,9 @@ interface SandboxRenderInput {
     /** The site's base path: links and asset URLs in the snapshot carry
      * it, as they do after hydration. Omitted: the domain root. */
     basePath?: string
-    /** `${versionId}:${pageId}:${basePath}` — versions are immutable, so
-     * everything else that shapes the output (compiled body, docs.json
-     * variations) is fixed by the version half of the key. */
+    /** Caller partition key (`${siteId}:${versionId}:${pageId}:${basePath}`);
+     * renderMdxInSandbox binds the remaining output-shaping inputs before
+     * memoizing. */
     cacheKey: string
     /** docs.json `variations.options` (per-version config, covered by
      * cacheKey): the isolate wraps the article in the same VariationsProvider
@@ -702,15 +703,27 @@ export function sandboxRenderStats(): {
 export async function renderMdxInSandbox(
     input: SandboxRenderInput,
 ): Promise<SandboxRenderResult> {
-    const result = await memo.forceFetch(input.cacheKey, { context: input })
+    const boundKey = createHash("sha256")
+        .update(
+            JSON.stringify([
+                input.cacheKey,
+                input.compiledJs,
+                input.pageUrl,
+                input.basePath ?? "",
+                input.variations ?? null,
+                input.locale ?? "en",
+            ]),
+        )
+        .digest("hex")
+    const result = await memo.forceFetch(boundKey, { context: input })
     // The transient failure (native addon unavailable) is never memoized:
     // the next request retries.
     if (
         !result.ok &&
         result.reason === "unavailable" &&
-        memo.peek(input.cacheKey) === result
+        memo.peek(boundKey) === result
     )
-        memo.delete(input.cacheKey)
+        memo.delete(boundKey)
     return result
 }
 

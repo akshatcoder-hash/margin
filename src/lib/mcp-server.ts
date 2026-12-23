@@ -385,7 +385,14 @@ export async function buildMcpServer(request: Request): Promise<McpServer> {
                     isError: true,
                 }
             }
-            return textResult(await getLLMText(found.ctx, found.page))
+            return textResult(
+                await getLLMText(
+                    found.ctx,
+                    found.page,
+                    undefined,
+                    siteUrlFromRequest(request),
+                ),
+            )
         }),
     )
 
@@ -494,7 +501,7 @@ export async function buildMcpServer(request: Request): Promise<McpServer> {
                 "Run one read-only shell command over a virtual filesystem of this documentation. This is NOT a shell on any real machine: nothing runs outside an in-memory sandbox, and there is no network.",
                 `Every page lives at its URL path plus .md (${withBase("/guides/setup")} → ${withBase("/guides/setup.md")}; the home page is ${withBase("/index.md")}), so paths from llms.txt, search results and links map directly. OpenAPI documents are under /_openapi/<docId>.json and agent skills under /_skills/<name>/SKILL.md.`,
                 `Commands: ${DOCS_FS_COMMANDS.join(", ")}, with pipes. Each call is stateless and starts at /.`,
-                `Use it for exact keyword/regex search (rg -n 'term' /, rg -il 'term' /), structure (tree / -L 2, ls ${withBase("/guides")}) and reading several pages or sections at once (cat, head, sed -n '/^## Setup/,/^## /p'). Paths are site-specific — discover them with tree or rg instead of guessing.`,
+                `Use it for exact keyword/regex search (rg -n 'term' /, rg -il 'term' /), structure (tree / -L 2, ls ${withBase("/guides")}) and reading several pages or sections at once (cat, head, tail, rg -n -A 20 '^## Setup' /guide.md). Paths are site-specific — discover them with tree or rg instead of guessing.`,
             ].join("\n\n"),
             inputSchema: z.object({
                 command: z.string().min(1).max(2_000),
@@ -625,7 +632,12 @@ export async function buildMcpServer(request: Request): Promise<McpServer> {
                     {
                         uri: uri.href,
                         mimeType: "text/markdown",
-                        text: await getLLMText(scoped, page),
+                        text: await getLLMText(
+                            scoped,
+                            page,
+                            undefined,
+                            siteUrlFromRequest(request),
+                        ),
                     },
                 ],
             }

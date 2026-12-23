@@ -1,7 +1,8 @@
 import type { CommandName } from "just-bash"
 import { LRUCache } from "lru-cache"
 import { pageBreadcrumbs } from "./agent-content"
-import { basePath, withBase, withBaseInMarkdown } from "./base-path"
+import { basePath, withBase } from "./base-path"
+import { withBaseInMarkdown } from "./base-path-markdown"
 import {
     agentMarkdownForPages,
     type DocPage,
@@ -15,6 +16,11 @@ import {
  * Read-only text tools only: the filesystem is rebuilt for every call, so a
  * write could never persist, but nothing outside reading belongs in a tool
  * that advertises `readOnlyHint`. No network, no interpreters.
+ *
+ * `awk`, `sed` and `jq` are deliberately excluded. just-bash evaluates them
+ * synchronously in this process, so their iterative programs can delay the
+ * timer that enforces `maxExecutionTimeMs`. The other commands have not been
+ * shown to have a whole-call bound that rules out the same failure mode.
  */
 export const DOCS_FS_COMMANDS = [
     "ls",
@@ -29,15 +35,12 @@ export const DOCS_FS_COMMANDS = [
     "egrep",
     "fgrep",
     "rg",
-    "sed",
-    "awk",
     "sort",
     "uniq",
     "cut",
     "tr",
     "nl",
     "column",
-    "jq",
     "xargs",
     "basename",
     "dirname",
@@ -155,6 +158,8 @@ export async function queryDocsFilesystem(
                 const trail = pageBreadcrumbs(ctx, page)
                     .map((crumb) => crumb.name)
                     .join(" › ")
+                if (body !== undefined)
+                    await new Promise((resolve) => setImmediate(resolve))
                 return `# ${page.data.pageTitle}\n\n${trail ? `Section: ${trail}\n\n` : ""}${body === undefined ? `(This page is past the filesystem's size budget — read it with read_page: ${withBase(page.url)})\n` : withBaseInMarkdown(body, base)}`
             }
     }

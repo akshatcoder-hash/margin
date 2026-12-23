@@ -74,6 +74,24 @@ describe.skipIf(!runnable)("docs chrome layout", () => {
         for (const { child } of servers.values()) child.kill("SIGTERM")
     })
 
+    it("places the agent markdown directive early in the HTML", async () => {
+        const html = await (
+            await fetch(`${servers.get("demo")?.baseUrl}/`)
+        ).text()
+        const searchable = html
+            .slice(html.indexOf("<body"))
+            .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+            .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+            .replace(/<nav\b[\s\S]*?<\/nav>/gi, "")
+        const directive = searchable.indexOf('data-agent-directive="true"')
+        expect(directive).toBeGreaterThan(-1)
+        expect(directive / searchable.length).toBeLessThan(0.1)
+        expect(searchable.slice(directive, directive + 500)).toContain(
+            "/llms.txt",
+        )
+        expect(searchable.slice(directive, directive + 500)).toContain(".md")
+    })
+
     it("closing search returns focus to the trigger that opened it", async () => {
         const context = await browser.newContext({
             viewport: { width: 1440, height: 900 },

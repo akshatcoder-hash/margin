@@ -141,7 +141,7 @@ searchable: false
 
 The page remains reachable and crawlable, but emits `noindex,follow` and stays out of the XML sitemap, site search, and LLM indexes. `searchable: false` alone does not exclude a visible page. Under `all`, hiding a page does not make it non-indexable. Automatically synthesized landing pages remain non-indexable in either mode.
 
-Margin generates `/sitemap.xml` with absolute HTML URLs and modification timestamps, including indexable pages across versions and locales. External-link pages that redirect elsewhere are excluded. With multiple visible locales, the sitemap includes served language alternates. `/robots.txt` permits crawling and advertises the sitemap: crawlers need to fetch a page to read its `noindex` directive.
+Margin generates `/sitemap.xml` with absolute HTML URLs and modification timestamps, including indexable pages across versions and locales. External-link pages that redirect elsewhere are excluded. With multiple visible locales, the sitemap includes served language alternates. `/robots.txt` permits crawling by default and advertises the sitemap: crawlers need to fetch a page to read its `noindex` directive. A site may disallow named AI collection crawlers through its content policy; indexing rules are unchanged.
 
 Do not use a custom robots meta tag as an index-exclusion setting. Static head tags do not determine sitemap, search, or LLM-index membership. Preview responses separately use `noindex,nofollow` and `no-store`.
 

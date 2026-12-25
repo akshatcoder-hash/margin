@@ -728,7 +728,7 @@ The default single-site extension uses the host of `SITE_ORIGIN` as the canonica
 
 Provenance is factual and opt-in. The default page is self-canonical and emits no source claim. Site provenance alone changes nothing. A page may add `provenance: true` to derive its source from the configured base URL and served path, or `provenance: { sourceUrl: "https://…" }` to state an explicit source. Both require valid site provenance. An opted-in page emits `isBasedOn`, an optional license link, and visible source attribution; provenance never changes its canonical URL.
 
-`robots.txt` always allows crawling and advertises the sitemap. A non-indexable page stays crawlable but emits `noindex,follow` and stays out of sitemaps, search, and LLM indexes. Markdown duplicates emit an HTML canonical `Link` header and `X-Robots-Tag: noindex`. Preview policy remains `noindex,nofollow`.
+`robots.txt` allows crawling by default and advertises the sitemap; `x-margin.agents.robots.disallow` may give named AI collection crawlers a `Disallow` rule for the site path. A non-indexable page stays crawlable but emits `noindex,follow` and stays out of sitemaps, search, and LLM indexes. Markdown duplicates emit an HTML canonical `Link` header and `X-Robots-Tag: noindex`. Preview policy remains `noindex,nofollow`.
 
 Invalid `frontmatter.ogImage` and site images are dropped at ingest with `field_invalid`; serving falls back to the generated card. `metatags` and `head.meta` remain inert `<meta>` data. Ingest rejects executable head markup and strips malformed nested SEO properties independently, so one bad publisher URL cannot erase a valid title template or unrelated extension setting.
 

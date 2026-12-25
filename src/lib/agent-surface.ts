@@ -148,19 +148,24 @@ export function buildSitemapMarkdown(
 }
 
 /**
- * robots.txt allowing all (incl. named AI crawlers) and advertising the sitemap.
+ * robots.txt for named AI crawlers and assistants, advertising the sitemap.
  * The named groups are ROBOTS_AGENT_TOKENS. Every group carries the site's
  * Content-Signal (https://contentsignals.org): a crawler obeys only the most
  * specific group naming it, so a signal on the wildcard alone would never
  * reach the named crawlers.
  */
-export function buildRobots(siteUrl: string, contentSignal: string): string {
+export function buildRobots(
+    siteUrl: string,
+    contentSignal: string,
+    disallowedAgents: readonly string[] = [],
+): string {
     // `siteUrl` is the site's URL: under a base path, the site is that path.
     const scope = new URL(siteUrl).pathname
+    const disallowed = new Set(disallowedAgents)
     const group = (agent: string) => [
         `User-agent: ${agent}`,
         `Content-Signal: ${contentSignal}`,
-        `Allow: ${scope}`,
+        `${disallowed.has(agent) ? "Disallow" : "Allow"}: ${scope}`,
         "",
     ]
     const lines = group("*")

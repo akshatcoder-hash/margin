@@ -1388,11 +1388,43 @@ export const docsNotFoundErrorSchema = z.object({
 
 // ── Config extension namespace (CONFIG_EXTENSION_KEY, Extended) ──
 
+/** The AI crawlers and assistants robots.txt names. The wildcard group
+ * already allows them; a named group documents intent, survives stricter
+ * default-deny tooling, and carries the site's Content-Signal to crawlers
+ * that read only their own group. `Google-Extended` and `Applebot-Extended`
+ * are robots.txt tokens only and never appear in a request. */
+export const ROBOTS_AGENT_TOKENS = [
+    "GPTBot",
+    "ChatGPT-User",
+    "OAI-SearchBot",
+    "ClaudeBot",
+    "Claude-User",
+    "PerplexityBot",
+    "Google-Extended",
+    "Applebot-Extended",
+    "CCBot",
+] as const
+
+/** The AI crawlers robots.txt can disallow by name. User-triggered
+ * fetchers stay outside this list: they fetch because a person asked, so
+ * the policy cannot strand a reader's assistant while blocking collection
+ * crawlers. */
+export const ROBOTS_DISALLOWABLE_AGENT_TOKENS = [
+    "GPTBot",
+    "OAI-SearchBot",
+    "ClaudeBot",
+    "PerplexityBot",
+    "Google-Extended",
+    "Applebot-Extended",
+    "CCBot",
+] as const
+
 /**
  * Site controls over the agent surfaces. Every field is optional and the
  * framework's defaults apply when it is absent: all three content signals
- * `yes`, the index preamble on, assistant markdown on, no frontmatter, and
- * generated MCP instructions (`mcpInstructions` is appended to them).
+ * `yes`, no robots.txt disallow rules, the index preamble on, assistant
+ * markdown on, no frontmatter, and generated MCP instructions
+ * (`mcpInstructions` is appended to them).
  */
 export const docsAgentsSchema = z.object({
     contentSignals: z
@@ -1400,6 +1432,13 @@ export const docsAgentsSchema = z.object({
             search: z.boolean().optional(),
             aiInput: z.boolean().optional(),
             aiTrain: z.boolean().optional(),
+        })
+        .optional(),
+    robots: z
+        .object({
+            disallow: z
+                .array(z.enum(ROBOTS_DISALLOWABLE_AGENT_TOKENS))
+                .optional(),
         })
         .optional(),
     indexPreamble: z.boolean().optional(),

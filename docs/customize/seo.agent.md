@@ -64,7 +64,7 @@ Deploy the changed documentation using the existing deployment workflow.
 - Under `all`, all authored pages are indexable, including hidden pages. Synthesized landing pages remain non-indexable in either mode.
 - `/sitemap.xml` contains absolute HTML URLs and modification timestamps for indexable pages across versions and locales; external-link redirect pages are excluded.
 - With multiple visible locales, `/sitemap.xml` includes served language alternates.
-- `/robots.txt` permits crawling and advertises the sitemap.
+- `/robots.txt` permits crawling by default and advertises the sitemap; a content-policy setting may disallow named AI collection crawlers.
 - Preview responses use `noindex,nofollow` and `no-store`.
 
 ## Not supported

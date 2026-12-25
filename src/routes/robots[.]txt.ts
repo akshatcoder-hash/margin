@@ -15,11 +15,14 @@ export const Route = createFileRoute("/robots.txt")({
                 // Head only: its canonical-host redirect and the site's
                 // content signals are what robots.txt inherits.
                 const head = await resolveSiteVersion(request)
-                const signal = contentSignalValue(
-                    siteAgentSettings(head.config).contentSignals,
-                )
+                const settings = siteAgentSettings(head.config)
+                const signal = contentSignalValue(settings.contentSignals)
                 return new Response(
-                    buildRobots(siteUrlFromRequest(request), signal),
+                    buildRobots(
+                        siteUrlFromRequest(request),
+                        signal,
+                        settings.robots.disallow,
+                    ),
                     {
                         headers: {
                             "Content-Type": "text/plain; charset=utf-8",

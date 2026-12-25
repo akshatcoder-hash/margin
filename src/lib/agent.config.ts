@@ -1,5 +1,10 @@
 import { env } from "../env"
-import { CONFIG_EXTENSION_KEY, type DocsAgents } from "../types/docs"
+import {
+    CONFIG_EXTENSION_KEY,
+    type DocsAgents,
+    ROBOTS_AGENT_TOKENS,
+    ROBOTS_DISALLOWABLE_AGENT_TOKENS,
+} from "../types/docs"
 import { SESSION_WINDOW_MS } from "../types/telemetry"
 import { TRAFFIC_ENTRIES } from "../types/traffic"
 import { appName, docsRoute } from "./shared"
@@ -17,22 +22,7 @@ export interface AgentEvent {
     [key: string]: unknown
 }
 
-/** The AI crawlers and assistants robots.txt names. The wildcard group
- * already allows them; a named group documents intent, survives stricter
- * default-deny tooling, and carries the site's Content-Signal to crawlers
- * that read only their own group. `Google-Extended` and `Applebot-Extended`
- * are robots.txt tokens only and never appear in a request. */
-export const ROBOTS_AGENT_TOKENS = [
-    "GPTBot",
-    "ChatGPT-User",
-    "OAI-SearchBot",
-    "ClaudeBot",
-    "Claude-User",
-    "PerplexityBot",
-    "Google-Extended",
-    "Applebot-Extended",
-    "CCBot",
-] as const
+export { ROBOTS_AGENT_TOKENS, ROBOTS_DISALLOWABLE_AGENT_TOKENS }
 
 /**
  * THE single source of truth for the agent surface. Every discovery / manifest /
@@ -163,6 +153,9 @@ export function siteAgentSettings(
             search: agents?.contentSignals?.search ?? true,
             aiInput: agents?.contentSignals?.aiInput ?? true,
             aiTrain: agents?.contentSignals?.aiTrain ?? true,
+        },
+        robots: {
+            disallow: agents?.robots?.disallow ?? [],
         },
         indexPreamble: agents?.indexPreamble ?? true,
         assistantMarkdown: agents?.assistantMarkdown ?? true,

@@ -3,21 +3,21 @@ title: Set content signals and crawler policy
 description: Declare intended agent use and inspect the policy Margin publishes.
 ---
 
-Set `x-margin.agents.contentSignals` in `docs.json` to express whether public documentation may be used for search, AI input, or model training. Margin publishes these preferences in HTTP headers and `robots.txt`.
+Set `x-margin.agents.contentSignals` in `docs.json` to express whether public documentation may be used for search, AI input, or model training. Margin publishes these preferences in HTTP headers and `robots.txt`. Set `x-margin.agents.robots.disallow` when collection crawlers should also receive a `Disallow` rule.
 
 ## Distinguish signals from access controls
 
-Content signals declare intended use to clients that recognize them. They do not authenticate requests, block downloads, or prevent a client from copying public content. Use access controls outside these settings when content must not be public.
+Content signals and robots directives declare policy to clients that recognize them. They do not authenticate requests, block downloads, or prevent a client from copying public content. Use access controls outside these settings when content must not be public.
 
 There is no separate citation permission field. The AI-input signal addresses use as input to AI systems; it does not require an answer to cite your documentation or guarantee that an agent will honor your preference. Do not invent a `citation` setting to express that requirement.
 
-## Configure permitted uses
+## Configure permitted uses and crawler access
 
 1. Open the site's `docs.json` and merge the following fragment into the existing configuration. Preserve other `x-margin` and `agents` settings.
 2. Publish the configuration through the site's normal deployment process.
 3. Inspect the deployed responses before relying on the published policy.
 
-This example permits search and AI input while declining model training:
+This example permits search and AI input, declines model training, and asks the named training crawler not to crawl the site:
 
 ```json
 {
@@ -27,19 +27,24 @@ This example permits search and AI input while declining model training:
         "search": true,
         "aiInput": true,
         "aiTrain": false
+      },
+      "robots": {
+        "disallow": ["GPTBot"]
       }
     }
   }
 }
 ```
 
-All three fields accept JSON booleans, not the strings `"yes"` and `"no"`. Each omitted field defaults independently to `true`, including when the entire `agents` block is absent.
+All three content-signal fields accept JSON booleans, not the strings `"yes"` and `"no"`. Each omitted field defaults independently to `true`, including when the entire `agents` block is absent.
 
 | Field under `x-margin.agents.contentSignals` | Intended use | Default | Published token |
 | --- | --- | --- | --- |
 | `search` | Use for search. | `true` | `search` |
 | `aiInput` | Use as input to AI systems. | `true` | `ai-input` |
 | `aiTrain` | Use for training AI models. | `true` | `ai-train` |
+
+`x-margin.agents.robots.disallow` is an array of AI collection crawler tokens. The accepted values are `GPTBot`, `OAI-SearchBot`, `ClaudeBot`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, and `CCBot`. It defaults to an empty array. User-triggered fetcher tokens such as `ChatGPT-User`, `Claude-User`, and `Perplexity-User` are not accepted: those fetches happen because a person asked for the current page.
 
 These are site configuration fields, not per-page frontmatter overrides. Formatting settings such as `markdownFrontmatter`, `indexPreamble`, and `assistantMarkdown` do not add permission categories.
 
@@ -69,11 +74,19 @@ Look for the `Content-Signal` header with the value shown above. Header names ma
 
 ## Set crawler policy
 
-The supported use-policy controls are the three content-signal fields. `x-margin.agents` does not expose custom `User-agent`, `Disallow`, or crawl-delay settings. Setting `aiTrain: false` changes the training signal; it does not generate a `Disallow` rule or deny a crawler's request.
+Margin generates `robots.txt` with a wildcard `User-agent: *` group and named groups for `GPTBot`, `ChatGPT-User`, `OAI-SearchBot`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, and `CCBot`. Each group contains the same `Content-Signal` value. By default every group also contains an `Allow` directive scoped to the site's URL path (`/` for a root-hosted site). The file also advertises the site's `sitemap.xml`.
 
-Margin generates `robots.txt` with a wildcard `User-agent: *` group and named groups for `GPTBot`, `ChatGPT-User`, `OAI-SearchBot`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, and `CCBot`. Each group contains the same `Content-Signal` value and an `Allow` directive scoped to the site's URL path (`/` for a root-hosted site). The file also advertises the site's `sitemap.xml`.
+A token in `x-margin.agents.robots.disallow` changes that named group's `Allow` directive to a `Disallow` directive for the same site path. The wildcard group and the user-triggered fetcher groups keep their `Allow` directives, so ordinary search engines and a person's assistant can still fetch pages. For example, a site served from `https://example.com/docs` with `disallow: ["GPTBot"]` publishes:
 
-Repeating the signal in each group matters because a crawler selects the most specific matching group rather than inheriting the wildcard group's signal. The generated `Allow` directive permits crawling of that path, while the content signals declare permitted uses of the retrieved content. Neither directive guarantees client compliance.
+```text
+User-agent: GPTBot
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Disallow: /docs
+```
+
+Repeating the signal in each group matters because a crawler selects the most specific matching group rather than inheriting the wildcard group's signal. `Allow` and `Disallow` declare crawling policy, while content signals declare permitted uses of retrieved content. Neither directive guarantees client compliance, and a `Disallow` rule does not make a public page private.
+
+`x-margin.agents` does not expose custom `User-agent` or crawl-delay settings beyond the disallow list. Setting `aiTrain: false` alone changes only the training signal; name the crawler under `robots.disallow` when it should also receive a robots exclusion.
 
 Inspect the deployed file after publishing the configuration:
 
@@ -82,4 +95,4 @@ curl --fail --silent --show-error \
   "$SITE_URL/robots.txt"
 ```
 
-Confirm that every group contains `Content-Signal: search=yes, ai-input=yes, ai-train=no` for the example configuration and that the `Allow` path matches the documentation site's base path.
+Confirm that every group contains `Content-Signal: search=yes, ai-input=yes, ai-train=no` for the example configuration. Confirm that disallowed named groups use `Disallow` with the documentation site's base path, while the wildcard and user-triggered fetcher groups keep `Allow` for that path.

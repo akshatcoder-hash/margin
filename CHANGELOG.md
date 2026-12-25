@@ -7,6 +7,14 @@ Semantic Versioning once a stable public API is published.
 
 ### Added
 
+- `x-margin.agents.robots.disallow` names AI collection crawler tokens
+  (`GPTBot`, `OAI-SearchBot`, `ClaudeBot`, `PerplexityBot`,
+  `Google-Extended`, `Applebot-Extended`, or `CCBot`) whose `robots.txt`
+  group carries `Disallow` for the site's base path. It defaults to an
+  empty array; the wildcard and user-triggered fetcher groups keep `Allow`,
+  and every group keeps its `Content-Signal` line. See "Set content signals
+  and crawler policy" in the agent guides.
+
 - `SiteResolution.noindex` keeps a site out of search results while it
   serves readers as usual: every response the site serves, from any route,
   carries `X-Robots-Tag: noindex` and keeps its cache headers. It defaults

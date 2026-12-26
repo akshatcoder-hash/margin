@@ -18,6 +18,7 @@ import {
     type NormalizedRedirect,
     normalizedRedirectSchema,
     parseRedirectPattern,
+    ROBOTS_DISALLOWABLE_AGENT_TOKENS,
     redirectCaptureTokens,
     redirectSchema,
     type StoredIntegrations,
@@ -1180,6 +1181,58 @@ export function parseDocsConfig(files: DocsSnapshotFile[]): {
         candidate[CONFIG_EXTENSION_KEY] = {
             ...configExtensionObject.data,
             seo: sanitizedSeo,
+        }
+    }
+
+    // robots.disallow is admitted entry by entry, case-insensitively: one
+    // unknown token must not discard the site's content signals with the rest
+    // of the config extension (the generic top-level recovery would drop it all).
+    const extensionNow = configObjectSchema.safeParse(
+        candidate[CONFIG_EXTENSION_KEY],
+    )
+    const rawAgents = configObjectSchema.safeParse(
+        extensionNow.success ? extensionNow.data.agents : undefined,
+    )
+    if (
+        extensionNow.success &&
+        rawAgents.success &&
+        "robots" in rawAgents.data
+    ) {
+        const field = `${CONFIG_EXTENSION_KEY}.agents.robots`
+        const invalid = (path: string, outcome: string) =>
+            diagnostics.push({
+                code: "field_invalid",
+                severity: "warn",
+                message: `Invalid config field "${path}"; ${outcome}`,
+                path: configFile.path,
+            })
+        const rawRobots = configObjectSchema.safeParse(rawAgents.data.robots)
+        let disallow: string[] = []
+        if (!rawRobots.success) {
+            invalid(field, "no crawler is disallowed.")
+        } else if (Array.isArray(rawRobots.data.disallow)) {
+            disallow = rawRobots.data.disallow.flatMap((token, index) => {
+                const match =
+                    typeof token === "string"
+                        ? ROBOTS_DISALLOWABLE_AGENT_TOKENS.find(
+                              (known) =>
+                                  known.toLowerCase() ===
+                                  token.trim().toLowerCase(),
+                          )
+                        : undefined
+                if (match) return [match]
+                invalid(
+                    `${field}.disallow.${index}`,
+                    `the entry was dropped. Only ${ROBOTS_DISALLOWABLE_AGENT_TOKENS.join(", ")} can be disallowed.`,
+                )
+                return []
+            })
+        } else if (rawRobots.data.disallow !== undefined) {
+            invalid(`${field}.disallow`, "no crawler is disallowed.")
+        }
+        candidate[CONFIG_EXTENSION_KEY] = {
+            ...extensionNow.data,
+            agents: { ...rawAgents.data, robots: { disallow } },
         }
     }
 

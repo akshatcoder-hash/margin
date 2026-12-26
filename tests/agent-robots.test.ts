@@ -16,6 +16,7 @@ vi.mock("@/lib/source", async (importOriginal) => ({
 }))
 
 const { Route } = await import("@/routes/robots[.]txt")
+const parseModule = await import("@/ingest/config")
 
 const signal = contentSignalValue({
     search: true,
@@ -204,5 +205,47 @@ Sitemap: https://docs.example.com/sitemap.xml
                 }).success,
             ).toBe(false)
         }
+    })
+})
+
+describe("robots.disallow ingest recovery", () => {
+    const parse = (disallow: unknown) => {
+        const { parseDocsConfig } = parseModule
+        const config = {
+            name: "x",
+            theme: "mint",
+            colors: { primary: "#000000" },
+            navigation: { pages: ["index"] },
+            [CONFIG_EXTENSION_KEY]: {
+                agents: {
+                    contentSignals: { aiTrain: false },
+                    robots: { disallow },
+                },
+            },
+        }
+        return parseDocsConfig([
+            {
+                kind: "text",
+                path: "docs.json",
+                content: JSON.stringify(config),
+            },
+        ])
+    }
+
+    it("keeps content signals when a token is unknown, and matches case", () => {
+        const result = parse(["gptbot", "ChatGPT-User", " ClaudeBot "])
+        const agents = result.config?.[CONFIG_EXTENSION_KEY]?.agents
+        expect(agents?.contentSignals?.aiTrain).toBe(false)
+        expect(agents?.robots?.disallow).toEqual(["GPTBot", "ClaudeBot"])
+        expect(
+            result.diagnostics.filter((d) => d.code === "field_invalid"),
+        ).toHaveLength(1)
+    })
+
+    it("keeps content signals when disallow is not an array", () => {
+        const result = parse("GPTBot")
+        const agents = result.config?.[CONFIG_EXTENSION_KEY]?.agents
+        expect(agents?.contentSignals?.aiTrain).toBe(false)
+        expect(agents?.robots?.disallow).toEqual([])
     })
 })

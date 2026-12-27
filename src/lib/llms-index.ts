@@ -24,7 +24,7 @@ import {
  * it can follow, not a truncated list. The cap is for the index only, never
  * for llms-full.txt.
  */
-export const LLMS_INDEX_MAX_CHARS = 100_000
+export const LLMS_INDEX_MAX_CHARS = 50_000
 
 const textHeaders = (contentType: "text/plain" | "text/markdown") => ({
     "Content-Type": `${contentType}; charset=utf-8`,

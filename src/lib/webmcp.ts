@@ -1,5 +1,23 @@
 import type {} from "webmcp-types"
 
+/** Static tool metadata so crawlers and agent scanners can discover the
+ *  schema without executing the lazy WebMCP registration chunk. */
+export const WEBMCP_STATIC_TOOL = {
+    name: "search_docs",
+    description:
+        "Search this documentation site. Results are scoped to the version and locale of the page currently open. Returns bounded matches with url, type (page|heading|text), a content snippet, and breadcrumbs.",
+    inputSchema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        properties: {
+            query: { type: "string", minLength: 1, maxLength: 200 },
+            limit: { type: "integer", minimum: 1, maximum: 20 },
+        },
+        required: ["query"],
+        additionalProperties: false,
+    },
+}
+
 /** Load and register a component's WebMCP tools only when the feature is on
  *  for this viewer AND the browser is Chrome or Edge and exposes
  *  `document.modelContext`, so every other browser never downloads the tool

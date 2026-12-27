@@ -19,6 +19,7 @@ import {
     enum as zodEnum,
 } from "zod/mini"
 import { withBase } from "@/lib/base-path"
+import { WEBMCP_STATIC_TOOL } from "@/lib/webmcp"
 import { registerWebmcpTool } from "@/lib/webmcp-tools"
 import type { BrowserEvent } from "@/routes/api/agent.event"
 
@@ -148,10 +149,7 @@ export function registerDocsTools(
 
     registerWebmcpTool(
         {
-            name: "search_docs",
-            description:
-                "Search this documentation site. Results are scoped to the version and locale of the page currently open. Returns bounded matches with url, type (page|heading|text), a content snippet, and breadcrumbs.",
-            inputSchema: toJSONSchema(searchInput),
+            ...WEBMCP_STATIC_TOOL,
             annotations: { readOnlyHint: true, untrustedContentHint: true },
             execute: (rawInput, { signal }) =>
                 tracked("search_docs", async () => {

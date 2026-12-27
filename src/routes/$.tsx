@@ -15,6 +15,7 @@ import type { TOCItemType } from "fumadocs-core/toc"
 import { fetchRepositoryInfo } from "fumadocs-ui/components/github-info"
 import { buttonVariants } from "fumadocs-ui/components/ui/button"
 import { DocsLayout } from "fumadocs-ui/layouts/docs"
+import { Container } from "fumadocs-ui/layouts/docs/slots/container"
 import {
     DocsBody,
     DocsDescription,
@@ -34,9 +35,11 @@ import {
 } from "fumadocs-ui/layouts/shared/slots/search-trigger"
 import { ThemeSwitch } from "fumadocs-ui/layouts/shared/slots/theme-switch"
 import {
+    Children,
     Component,
     type ComponentProps,
     createContext,
+    isValidElement,
     lazy,
     type ReactNode,
     Suspense,
@@ -2660,11 +2663,36 @@ function MobileFullSearchTrigger(
     )
 }
 
+// Put the article before the header, sidebar and tabs in document order so
+// agents and crawlers reach the page content before the navigation tree. The
+// grid-area rules keep the same visual placement; only the DOM order changes.
+function ContentFirstContainer({ children, ...props }: ComponentProps<"div">) {
+    const items = Children.toArray(children)
+    const main = items.find(
+        (item) => isValidElement(item) && item.type === DocContent,
+    )
+    if (!main) return <Container {...props}>{children}</Container>
+    const skip = items.find(
+        (item) =>
+            isValidElement<{ href?: string }>(item) &&
+            item.props.href === "#nd-page",
+    )
+    const rest = items.filter((item) => item !== main && item !== skip)
+    return (
+        <Container {...props}>
+            {skip}
+            {main}
+            {rest}
+        </Container>
+    )
+}
+
 // root/useSidebar keep fumadocs' defaults; the sidebar slot is all-or-nothing.
 // The provider wrapper adds dialog-like Escape dismissal to the drawer.
 const DOCS_LAYOUT_SLOTS: NonNullable<
     ComponentProps<typeof DocsLayout>["slots"]
 > = {
+    container: ContentFirstContainer,
     navTitle: MobileNavTitle,
     sidebar: {
         provider: SidebarProviderWithEscape,

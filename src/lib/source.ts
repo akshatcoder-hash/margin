@@ -14,6 +14,7 @@ import {
 import { LRUCache } from "lru-cache"
 import { createElement, type ReactNode } from "react"
 import { z } from "zod"
+import { compactHastJson } from "./compact-hast"
 import { extensions } from "#docs-extensions"
 import { db, readOnReplica, schema } from "@/db"
 import { env } from "@/env"
@@ -2013,11 +2014,11 @@ export async function pageBodyFor(
                 kind: "hast",
                 // jsonb::text pretty-prints (": " / ", ") — ~5% of a page's
                 // dehydrated payload for nothing; re-serialise compact.
-                hastJson: JSON.stringify(JSON.parse(row.hastJson)),
+                hastJson: compactHastJson(row.hastJson),
                 railHastJson:
                     row.railHastJson === null
                         ? null
-                        : JSON.stringify(JSON.parse(row.railHastJson)),
+                        : compactHastJson(row.railHastJson),
                 openapiProps,
             },
             updates,

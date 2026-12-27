@@ -5,6 +5,7 @@ import { useMemo } from "react"
 import { Fragment, jsx, jsxs } from "react/jsx-runtime"
 import { custom } from "zod/mini"
 import { getMDXComponents } from "@/components/mdx"
+import { parseHastJson } from "@/lib/compact-hast"
 import { evaluateStaticMdxExpression } from "@/types/docs-hast"
 
 type EstreeExpression = Parameters<Evaluater["evaluateExpression"]>[0]
@@ -91,7 +92,7 @@ export function HastBody(props: { hastJson: string }) {
     // parent re-render (assistant open, locale strings) reuses the elements.
     return useMemo(
         () =>
-            toJsxRuntime(hastRootSchema.parse(JSON.parse(props.hastJson)), {
+            toJsxRuntime(hastRootSchema.parse(parseHastJson(props.hastJson)), {
                 Fragment,
                 jsx,
                 jsxs,

@@ -132,6 +132,30 @@ describe("search inherited object tokens", () => {
         expect(hasPageHit(results, "/plural")).toBe(true)
     })
 
+    test("exact constructor matches outrank longer forms", async () => {
+        const plural = pageWithToken(
+            "constructors constructors constructors",
+            "content",
+        )
+        plural.id = "/plural"
+        plural.url = "/plural"
+        const exact = pageWithToken(
+            "constructor constructor constructor",
+            "content",
+        )
+        exact.id = "/exact"
+        exact.url = "/exact"
+        const results = await searchWithMarginServer(
+            [plural, exact],
+            "constructor",
+        )
+        expect(
+            results
+                .filter((result) => result.type === "page")
+                .map((result) => result.url),
+        ).toEqual(["/exact", "/plural"])
+    })
+
     test.each([
         "toString",
         "valueOf",

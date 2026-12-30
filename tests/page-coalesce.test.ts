@@ -116,6 +116,27 @@ describe("page render in-flight coalescing", () => {
         expect(await rb.response.text()).toBe("<p>same</p>")
     })
 
+    test("a later request renders again after a successful burst", async () => {
+        const coalesce = createPageRenderCoalescer()
+        let renders = 0
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => (release = resolve))
+        const render = async () => {
+            renders += 1
+            await gate
+            return htmlResult("<p>same</p>")
+        }
+        const fallback = async () => htmlResult("<p>fallback</p>")
+        const a = coalesce("k", request, render, fallback)
+        const b = coalesce("k", request, render, fallback)
+        release()
+        await Promise.all([a, b])
+        expect(renders).toBe(1)
+        const later = await coalesce("k", request, render, fallback)
+        expect(renders).toBe(2)
+        expect(await later.response.text()).toBe("<p>same</p>")
+    })
+
     test("a rejected first render does not poison followers or the next retry", async () => {
         const coalesce = createPageRenderCoalescer()
         let attempts = 0
@@ -146,7 +167,7 @@ describe("page render in-flight coalescing", () => {
         expect(await retry.response.text()).toBe("<p>fresh</p>")
     })
 
-    test("a non-200 or non-HTML first render is not shared; followers render themselves", async () => {
+    test("a non-200 first render is not shared; followers render themselves", async () => {
         const coalesce = createPageRenderCoalescer()
         let firstCalls = 0
         let release!: () => void
@@ -170,6 +191,30 @@ describe("page render in-flight coalescing", () => {
         expect(firstCalls).toBe(1)
         expect(ra.response.status).toBe(308)
         expect(rb.response.status).toBe(200)
+        expect(await rb.response.text()).toBe("<p>own</p>")
+    })
+
+    test("a 200 non-HTML first render is not shared", async () => {
+        const coalesce = createPageRenderCoalescer()
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => (release = resolve))
+        const render = async () => {
+            await gate
+            return {
+                ...htmlResult("markdown"),
+                response: new Response("markdown", {
+                    status: 200,
+                    headers: { "content-type": "text/markdown; charset=utf-8" },
+                }),
+            }
+        }
+        const fallback = async () => htmlResult("<p>own</p>")
+        const a = coalesce("k", request, render, fallback)
+        const b = coalesce("k", request, render, fallback)
+        release()
+        const [ra, rb] = await Promise.all([a, b])
+        expect(ra.response.headers.get("content-type")).toContain("markdown")
+        expect(await ra.response.text()).toBe("markdown")
         expect(await rb.response.text()).toBe("<p>own</p>")
     })
 

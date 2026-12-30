@@ -125,6 +125,7 @@ import {
     versionSwitcherModel,
 } from "@/lib/layout.shared"
 import { webmcpEnabled } from "@/lib/observability"
+import type { SandboxRenderResult } from "@/lib/sandbox-render"
 import {
     buildPageSeo,
     localeCounterparts,
@@ -899,18 +900,19 @@ const serverLoader = createServerFn({
         localeNavigationPending.catch(() => undefined)
         // Compiled-JS bodies get a server snapshot from the V8 isolate
         // (lib/sandbox-render.ts) — memoized per immutable (version, page).
-        let sandbox: Awaited<
-            ReturnType<typeof import("@/lib/sandbox-render").renderMdxInSandbox>
-        > | null = null
+        // The module loads lazily so non-JS pages never pull it in.
+        let sandbox: SandboxRenderResult | null = null
+        let declinedHtml: string | null = null
         if (artifacts.body.kind === "js") {
-            // Loaded only for compiled-JS bodies: the sandbox render bundle
-            // is ~2.6 MB and must not weigh down the first HTML request.
-            const { renderMdxInSandbox } = await import("@/lib/sandbox-render")
+            const { renderMdxInSandbox, renderDeclinedFallback } = await import(
+                "@/lib/sandbox-render"
+            )
+            const cacheKey = `${ctx.site.id}:${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`
             sandbox = await renderMdxInSandbox({
                 compiledJs: artifacts.body.compiledJs,
                 pageUrl: pathname,
                 basePath: basePath(),
-                cacheKey: `${ctx.site.id}:${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`,
+                cacheKey,
                 variations: (await layoutConfig)?.variations?.options ?? null,
                 // The root loader's `language` rule.
                 locale:
@@ -921,22 +923,18 @@ const serverLoader = createServerFn({
                     "en",
                 request,
             })
-        }
-        // A declined render must not leave crawlers and no-JS agents an
-        // empty article: the snapshot slot gets the stored rendition as
-        // sanitized static HTML (lib/sandbox-render.ts), replaced by the live
-        // MdxBody after hydration exactly like an isolate snapshot.
-        let declinedHtml: string | null = null
-        if (sandbox && !sandbox.ok) {
-            const { renderDeclinedFallback } = await import(
-                "@/lib/sandbox-render"
-            )
-            declinedHtml = await renderDeclinedFallback({
-                cacheKey: `${ctx.site.id}:${ctx.versionId ?? ""}:${page.data.sourcePath}:${basePath()}`,
-                basePath: basePath(),
-                description: page.data.description ?? null,
-                markdown: () => page.data.getText("processed"),
-            })
+            // A declined render must not leave crawlers and no-JS agents an
+            // empty article: the snapshot slot gets the stored rendition as
+            // sanitized static HTML (lib/sandbox-render.ts), replaced by the
+            // live MdxBody after hydration exactly like an isolate snapshot.
+            if (!sandbox.ok) {
+                declinedHtml = await renderDeclinedFallback({
+                    cacheKey,
+                    basePath: basePath(),
+                    description: page.data.description ?? null,
+                    markdown: () => page.data.getText("processed"),
+                })
+            }
         }
         // Client navigations (and hover preloads) read this payload through
         // the GET RPC instead of a document render.

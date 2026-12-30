@@ -2100,7 +2100,7 @@ function pageBodyEntryBytes(entry: {
  * views skip the row read and re-parse entirely. The key is the row's exact
  * identity (site, version and path, including its locale), so no two sites,
  * versions, locales or pages share an entry. Missing rows are memoized as
- * `{ artifacts: null }` because LRUCache never stores a bare null.
+ * `{ artifacts: null }` so the cache value itself is a non-null object.
  */
 const pageBodies = new LRUCache<
     string,

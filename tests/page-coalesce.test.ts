@@ -17,6 +17,12 @@ function htmlResult(html: string) {
     }
 }
 
+function deferred() {
+    let release!: () => void
+    const promise = new Promise<void>((resolve) => (release = resolve))
+    return { promise, release }
+}
+
 describe("page render coalesce eligibility", () => {
     const scope = { basePath: "", publicOrigin: null }
     const keyFor = (url = "https://docs.test/guide?x=1", init?: RequestInit) =>
@@ -99,8 +105,7 @@ describe("page render in-flight coalescing", () => {
     test("concurrent identical renders run once and share the response bytes", async () => {
         const coalesce = createPageRenderCoalescer()
         let renders = 0
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             renders += 1
             await gate
@@ -119,8 +124,7 @@ describe("page render in-flight coalescing", () => {
     test("a later request renders again after a successful burst", async () => {
         const coalesce = createPageRenderCoalescer()
         let renders = 0
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             renders += 1
             await gate
@@ -140,8 +144,7 @@ describe("page render in-flight coalescing", () => {
     test("a rejected first render does not poison followers or the next retry", async () => {
         const coalesce = createPageRenderCoalescer()
         let attempts = 0
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const failing = async () => {
             attempts += 1
             await gate
@@ -170,8 +173,7 @@ describe("page render in-flight coalescing", () => {
     test("a non-200 first render is not shared; followers render themselves", async () => {
         const coalesce = createPageRenderCoalescer()
         let firstCalls = 0
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const redirect = async () => {
             firstCalls += 1
             await gate
@@ -196,8 +198,7 @@ describe("page render in-flight coalescing", () => {
 
     test("a 200 non-HTML first render is not shared", async () => {
         const coalesce = createPageRenderCoalescer()
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             await gate
             return {
@@ -220,8 +221,7 @@ describe("page render in-flight coalescing", () => {
 
     test("a Set-Cookie first render is not shared", async () => {
         const coalesce = createPageRenderCoalescer()
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             await gate
             return {
@@ -247,8 +247,7 @@ describe("page render in-flight coalescing", () => {
 
     test("followers receive copies of the first response's status text and headers", async () => {
         const coalesce = createPageRenderCoalescer()
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             await gate
             const response = new Response("<p>headed</p>", {
@@ -289,8 +288,7 @@ describe("page render in-flight coalescing", () => {
         const coalesce = createPageRenderCoalescer()
         const leaderContext = { requestId: "leader" }
         const followerContext = { requestId: "follower" }
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             await gate
             return { ...htmlResult("<p>same</p>"), context: leaderContext }
@@ -306,8 +304,7 @@ describe("page render in-flight coalescing", () => {
 
     test("a body that cannot be tee'd falls back and releases the entry", async () => {
         const coalesce = createPageRenderCoalescer()
-        let release!: () => void
-        const gate = new Promise<void>((resolve) => (release = resolve))
+        const { promise: gate, release } = deferred()
         const render = async () => {
             await gate
             const stream = new ReadableStream<Uint8Array>({

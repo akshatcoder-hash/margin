@@ -684,13 +684,8 @@ const pageRenderCoalesceMiddleware = createMiddleware().server(
     async ({ next, request, context }) => {
         const key = pageRenderCoalesceKey(request, siteScope().getStore())
         if (key === null) return next()
-        return pageRenderCoalesce(
-            key,
-            request,
-            async () => await next(),
-            async () => await next(),
-            context,
-        )
+        const run = () => next()
+        return pageRenderCoalesce(key, request, run, run, context)
     },
 )
 

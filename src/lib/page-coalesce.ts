@@ -27,6 +27,8 @@ export interface CoalescableResult {
     response: Response
 }
 
+// Only document routes are coalesced: API, asset, agent-file and static-file
+// paths never run the page render.
 const NON_PAGE_PATH =
     /^\/(?:api|_serverFn|_assets|_theme|\.well-known|og)(?:\/|$)|^\/(?:llms\.txt|llms-full\.txt|sitemap\.xml|sitemap\.md|AGENTS\.md|skill\.md|changes\.md|robots\.txt|manifest\.webmanifest|favicon\.ico)$|\.(?:md|xml|rss\.xml|pdf|json|txt|ico|webmanifest|css|js)$/i
 
@@ -59,7 +61,50 @@ export function pageRenderCoalesceKey(
 
 interface Entry {
     promise: Promise<SharedHtmlResponse | null>
-    followers: number
+    joined: boolean
+}
+
+function shareableBody(response: Response): ReadableStream<Uint8Array> | null {
+    if (
+        response.status !== 200 ||
+        !(response.headers.get("content-type") ?? "").includes("text/html") ||
+        response.headers.has("set-cookie")
+    )
+        return null
+    return response.body
+}
+
+async function readSharedBody(
+    stream: ReadableStream<Uint8Array>,
+    result: CoalescableResult,
+): Promise<SharedHtmlResponse | null> {
+    try {
+        const reader = stream.getReader()
+        const chunks: Uint8Array[] = []
+        let total = 0
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            chunks.push(value)
+            total += value.byteLength
+        }
+        const body = new Uint8Array(total)
+        let offset = 0
+        for (const chunk of chunks) {
+            body.set(chunk, offset)
+            offset += chunk.byteLength
+        }
+        const response = result.response
+        return {
+            pathname: result.pathname,
+            status: response.status,
+            statusText: response.statusText,
+            headers: [...response.headers.entries()],
+            body: body.buffer,
+        }
+    } catch {
+        return null
+    }
 }
 
 export function createPageRenderCoalescer() {
@@ -73,8 +118,8 @@ export function createPageRenderCoalescer() {
     ): Promise<CoalescableResult> {
         const existing = inFlight.get(key)
         if (existing) {
-            existing.followers += 1
-            const shared = await existing.promise.catch(() => null)
+            existing.joined = true
+            const shared = await existing.promise
             if (shared) {
                 return {
                     request,
@@ -92,88 +137,45 @@ export function createPageRenderCoalescer() {
             return fallback()
         }
         let resolveShared!: (value: SharedHtmlResponse | null) => void
-        let settled = false
-        const settle = (value: SharedHtmlResponse | null) => {
-            if (settled) return
-            settled = true
-            resolveShared(value)
-        }
         const promise = new Promise<SharedHtmlResponse | null>((resolve) => {
             resolveShared = resolve
         })
-        const entry: Entry = { promise, followers: 0 }
+        const entry: Entry = { promise, joined: false }
         inFlight.set(key, entry)
         const drop = () => {
             if (inFlight.get(key) === entry) inFlight.delete(key)
+        }
+        const notShared = () => {
+            resolveShared(null)
+            drop()
         }
         let result: CoalescableResult
         try {
             result = await render()
         } catch (error) {
-            settle(null)
-            drop()
+            notShared()
             throw error
         }
         // Nobody overlapped this render: return the response untouched, so a
         // normal single request pays no buffering/tee cost.
-        if (entry.followers === 0) {
-            settle(null)
-            drop()
-            return result
-        }
-        const response = result.response
-        const contentType = response.headers.get("content-type") ?? ""
-        if (
-            response.status !== 200 ||
-            !contentType.includes("text/html") ||
-            response.headers.has("set-cookie") ||
-            response.body === null
-        ) {
-            settle(null)
-            drop()
+        const body = entry.joined ? shareableBody(result.response) : null
+        if (!body) {
+            notShared()
             return result
         }
         let branches: [ReadableStream<Uint8Array>, ReadableStream<Uint8Array>]
         try {
-            branches = response.body.tee()
+            branches = body.tee()
         } catch {
-            settle(null)
-            drop()
+            notShared()
             return result
         }
         const [forClient, forBuffer] = branches
-        void (async () => {
-            try {
-                const reader = forBuffer.getReader()
-                const chunks: Uint8Array[] = []
-                let total = 0
-                for (;;) {
-                    const { done, value } = await reader.read()
-                    if (done) break
-                    if (value !== undefined) {
-                        chunks.push(value)
-                        total += value.byteLength
-                    }
-                }
-                const body = new Uint8Array(total)
-                let offset = 0
-                for (const chunk of chunks) {
-                    body.set(chunk, offset)
-                    offset += chunk.byteLength
-                }
-                settle({
-                    pathname: result.pathname,
-                    status: response.status,
-                    statusText: response.statusText,
-                    headers: [...response.headers.entries()],
-                    body: body.buffer,
-                })
-            } catch {
-                settle(null)
-            } finally {
-                drop()
-            }
-        })()
+        void readSharedBody(forBuffer, result).then((shared) => {
+            resolveShared(shared)
+            drop()
+        })
+        const response = result.response
         return {
             ...result,
             response: new Response(forClient, {

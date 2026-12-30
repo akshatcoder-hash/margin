@@ -2062,31 +2062,29 @@ export interface DocsPageArtifacts {
 const PAGE_BODY_CACHE_MAX_BYTES = 64 * 1024 * 1024
 const PAGE_BODY_CACHE_MAX_ENTRIES = 256
 
+/** LRUCache stores neither null nor undefined, so a cached miss is wrapped. */
+type PageBodyEntry = { artifacts: DocsPageArtifacts | null }
+
 /** Approximate retained size of one page's artifacts, for the LRU byte
  * budget: the body payloads (the strings that ship in the loader) plus the
  * parsed toc/updates/openapi props, for every body kind. A cached miss
  * retains nothing. */
-function pageBodyEntryBytes(entry: {
-    artifacts: DocsPageArtifacts | null
-}): number {
-    const artifacts = entry.artifacts
+function pageBodyEntryBytes({ artifacts }: PageBodyEntry): number {
     if (artifacts === null) return 1
-    const body = artifacts.body
-    const bodyBytes =
+    const { body } = artifacts
+    const bodyChars =
         body.kind === "hast"
             ? body.hastJson.length + (body.railHastJson?.length ?? 0)
             : body.kind === "js"
               ? body.compiledJs.length
               : 0
-    const propsBytes =
-        body.openapiProps === null
-            ? 0
-            : JSON.stringify(body.openapiProps).length
-    const metaBytes =
+    const metaChars =
         JSON.stringify(artifacts.toc).length +
         JSON.stringify(artifacts.updates).length +
-        propsBytes
-    return Math.max(1, 2 * (bodyBytes + metaBytes) + 512)
+        (body.openapiProps === null
+            ? 0
+            : JSON.stringify(body.openapiProps).length)
+    return Math.max(1, 2 * (bodyChars + metaChars) + 512)
 }
 
 /**
@@ -2099,12 +2097,11 @@ function pageBodyEntryBytes(entry: {
  * memoized here (bounded LRU, coalescing concurrent cold reads). Repeat
  * views skip the row read and re-parse entirely. The key is the row's exact
  * identity (site, version and path, including its locale), so no two sites,
- * versions, locales or pages share an entry. Missing rows are memoized as
- * `{ artifacts: null }` so the cache value itself is a non-null object.
+ * versions, locales or pages share an entry.
  */
 const pageBodies = new LRUCache<
     string,
-    { artifacts: DocsPageArtifacts | null },
+    PageBodyEntry,
     { siteId: string; versionId: string; path: string }
 >({
     max: PAGE_BODY_CACHE_MAX_ENTRIES,

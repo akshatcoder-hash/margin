@@ -1,5 +1,6 @@
 import type { Root } from "hast"
 import { type Evaluater, toJsxRuntime } from "hast-util-to-jsx-runtime"
+import { LRUCache } from "lru-cache"
 import type { MDXComponents } from "mdx/types"
 import { type ReactNode, useMemo } from "react"
 import { Fragment, jsx, jsxs } from "react/jsx-runtime"
@@ -85,57 +86,35 @@ const hastRootSchema = custom<Root>(
         value.type === "root",
 )
 
-/** Bound on retained rendered-element trees (keyed by their hastJson source,
- * which is itself the body payload). Element trees are immutable and pure —
- * no user-specific state — so one tree can be reused by every render of the
- * same content version's page. */
-const HAST_ELEMENTS_MAX_BYTES = 32 * 1024 * 1024
-const HAST_ELEMENTS_MAX_ENTRIES = 256
-// A tiny insertion-ordered Map LRU (no client-bundle dependency): UTF-16
-// length × 2 approximates the retained payload; the element tree itself is
-// the same order of magnitude as the JSON it came from.
-const renderedHast = new Map<string, { node: ReactNode; bytes: number }>()
-let renderedHastBytes = 0
-function rememberRendered(hastJson: string, node: ReactNode): void {
-    const bytes = Math.max(1, hastJson.length * 2)
-    if (bytes > HAST_ELEMENTS_MAX_BYTES) return
-    renderedHast.set(hastJson, { node, bytes })
-    renderedHastBytes += bytes
-    for (const [key, entry] of renderedHast) {
-        if (
-            renderedHastBytes <= HAST_ELEMENTS_MAX_BYTES &&
-            renderedHast.size <= HAST_ELEMENTS_MAX_ENTRIES
-        )
-            break
-        renderedHast.delete(key)
-        renderedHastBytes -= entry.bytes
-    }
-}
+/** Rendered element trees keyed by their immutable hastJson source (itself
+ * the body payload). Element trees are pure — no user-specific state — so
+ * one tree serves every render of the same content version's page, across
+ * requests on the server. UTF-16 length × 2 approximates the retained
+ * payload; the element tree is the same order of magnitude as the JSON it
+ * came from. */
+const renderedHast = new LRUCache<string, { node: ReactNode }>({
+    max: 256,
+    maxSize: 32 * 1024 * 1024,
+    sizeCalculation: (_entry, hastJson) => Math.max(1, hastJson.length * 2),
+})
 
 function renderHast(hastJson: string): ReactNode {
     const cached = renderedHast.get(hastJson)
-    if (cached !== undefined) {
-        // Refresh recency.
-        renderedHast.delete(hastJson)
-        renderedHast.set(hastJson, cached)
-        return cached.node
-    }
-    const rendered = toJsxRuntime(hastRootSchema.parse(JSON.parse(hastJson)), {
+    if (cached !== undefined) return cached.node
+    const node = toJsxRuntime(hastRootSchema.parse(JSON.parse(hastJson)), {
         Fragment,
         jsx,
         jsxs,
         components,
         createEvaluater: () => evaluater,
     })
-    rememberRendered(hastJson, rendered)
-    return rendered
+    renderedHast.set(hastJson, { node })
+    return node
 }
 
 export function HastBody(props: { hastJson: string }) {
     // The tree crosses the loader boundary as a JSON string (see
     // source.ts/DocsPageBody); parse and convert once per body identity so a
     // parent re-render (assistant open, locale strings) reuses the elements.
-    // The memoized element tree also spans requests on the server, keyed by
-    // the immutable body string: warm views skip parse + JSX conversion.
     return useMemo(() => renderHast(props.hastJson), [props.hastJson])
 }

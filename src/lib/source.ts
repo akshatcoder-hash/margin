@@ -2059,12 +2059,85 @@ export interface DocsPageArtifacts {
  * DB-credentialed process; kind="openapi" carries the serialized
  * fumadocs-openapi page props.
  */
+const PAGE_BODY_CACHE_MAX_BYTES = 64 * 1024 * 1024
+const PAGE_BODY_CACHE_MAX_ENTRIES = 256
+
+/** Approximate retained size of one page's artifacts, for the LRU byte
+ * budget: the body payloads (the strings that ship in the loader) plus the
+ * parsed toc/updates/openapi props, for every body kind. A cached miss
+ * retains nothing. */
+function pageBodyEntryBytes(entry: {
+    artifacts: DocsPageArtifacts | null
+}): number {
+    const artifacts = entry.artifacts
+    if (artifacts === null) return 1
+    const body = artifacts.body
+    const bodyBytes =
+        body.kind === "hast"
+            ? body.hastJson.length + (body.railHastJson?.length ?? 0)
+            : body.kind === "js"
+              ? body.compiledJs.length
+              : 0
+    const propsBytes =
+        body.openapiProps === null
+            ? 0
+            : JSON.stringify(body.openapiProps).length
+    const metaBytes =
+        JSON.stringify(artifacts.toc).length +
+        JSON.stringify(artifacts.updates).length +
+        propsBytes
+    return Math.max(1, 2 * (bodyBytes + metaBytes) + 512)
+}
+
+/**
+ * Body artifacts per (site, content-version id, page path). Ingest commits
+ * the version row and every page row in one transaction, and no serving or
+ * ingest path inserts or updates docs_page rows under an existing version id.
+ * Retention and forced re-ingest can delete a version's rows, but only with
+ * the version, and ingest never reuses that id. A row absent once therefore
+ * cannot appear under the same key later, so hits and misses are both
+ * memoized here (bounded LRU, coalescing concurrent cold reads). Repeat
+ * views skip the row read and re-parse entirely. The key is the row's exact
+ * identity (site, version and path, including its locale), so no two sites,
+ * versions, locales or pages share an entry. Missing rows are memoized as
+ * `{ artifacts: null }` because LRUCache never stores a bare null.
+ */
+const pageBodies = new LRUCache<
+    string,
+    { artifacts: DocsPageArtifacts | null },
+    { siteId: string; versionId: string; path: string }
+>({
+    max: PAGE_BODY_CACHE_MAX_ENTRIES,
+    maxSize: PAGE_BODY_CACHE_MAX_BYTES,
+    sizeCalculation: pageBodyEntryBytes,
+    ignoreFetchAbort: true,
+    fetchMethod: async (_key, _stale, { context }) => ({
+        artifacts: await loadPageBody(
+            context.siteId,
+            context.versionId,
+            context.path,
+        ),
+    }),
+})
+
 export async function pageBodyFor(
     ctx: DocsContext,
     path: string,
 ): Promise<DocsPageArtifacts | null> {
     const { versionId } = ctx
     if (!versionId) return null
+    const entry = await pageBodies.forceFetch(
+        `${ctx.site.id}:${versionId}:${path}`,
+        { context: { siteId: ctx.site.id, versionId, path } },
+    )
+    return entry.artifacts
+}
+
+async function loadPageBody(
+    siteId: string,
+    versionId: string,
+    path: string,
+): Promise<DocsPageArtifacts | null> {
     const rows = await readOnReplica(
         (client) =>
             client
@@ -2082,7 +2155,7 @@ export async function pageBodyFor(
                 .where(
                     and(
                         eq(schema.docsPage.versionId, versionId),
-                        eq(schema.docsPage.siteId, ctx.site.id),
+                        eq(schema.docsPage.siteId, siteId),
                         eq(schema.docsPage.path, path),
                     ),
                 )

@@ -4,10 +4,14 @@ import { eq } from "drizzle-orm"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 import { z } from "zod"
 import { db, schema } from "@/db"
+import { searchServerFor } from "@/lib/agent-content"
+import { resolveDocsContext } from "@/lib/source"
 import { hasDocsDb, requestFor } from "./context"
 import { siteHost } from "./site-hosts"
 
 vi.mock("#docs-extensions", () => import("./site-hosts"))
+
+const { Route } = await import("@/routes/api/search")
 
 const emptyNav = {
     language: null,
@@ -132,8 +136,6 @@ async function searchRows(
     hostname: string,
     query: string,
 ): Promise<SearchRow[]> {
-    const { searchServerFor } = await import("@/lib/agent-content")
-    const { resolveDocsContext } = await import("@/lib/source")
     const ctx = await resolveDocsContext(requestFor(hostname, "/"), [])
     const server = await searchServerFor(ctx, [])
     return searchRowsSchema.parse(await server.search(query, { limit: 30 }))
@@ -143,7 +145,6 @@ async function searchRouteRows(
     hostname: string,
     query: string,
 ): Promise<SearchRow[]> {
-    const { Route } = await import("@/routes/api/search")
     const handlers = Route.options.server?.handlers
     if (!handlers || typeof handlers === "function")
         throw new Error("/api/search declares no handler map")
@@ -218,10 +219,12 @@ const ordinaryPages: SeedPage[] = [
     page("/reference", "Reference", "Configuration options and examples."),
 ]
 
+type SeededSite = Awaited<ReturnType<typeof seedSite>>
+
 describe.skipIf(!hasDocsDb)("inherited object tokens in site search", () => {
-    let constructorSite: { siteId: string; hostname: string }
-    let protoSite: { siteId: string; hostname: string }
-    let ordinarySite: { siteId: string; hostname: string }
+    let constructorSite: SeededSite
+    let protoSite: SeededSite
+    let ordinarySite: SeededSite
 
     beforeAll(async () => {
         constructorSite = await seedSite("search-token", constructorPages)
@@ -256,7 +259,9 @@ describe.skipIf(!hasDocsDb)("inherited object tokens in site search", () => {
             const rows = await searchRows(constructorSite.hostname, query)
             expectPages(rows, urls)
         }
+    })
 
+    test("constructor results include content and heading rows", async () => {
         const rows = await searchRows(constructorSite.hostname, "constructor")
         expect(
             rows.some(
@@ -274,12 +279,14 @@ describe.skipIf(!hasDocsDb)("inherited object tokens in site search", () => {
                     row.content === "The constructor heading",
             ),
         ).toBe(true)
+    })
 
-        const routeRows = await searchRouteRows(
+    test("the search route returns constructor pages", async () => {
+        const rows = await searchRouteRows(
             constructorSite.hostname,
             "constructor",
         )
-        expectPages(routeRows, [
+        expectPages(rows, [
             "/constructor-content",
             "/constructor-title",
             "/constructor-heading",

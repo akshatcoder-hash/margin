@@ -10,8 +10,12 @@
  * in flight, so this is not a cache. A failed, cancelled or non-shareable
  * first render resolves the entry to null and every follower runs its own
  * render (fallback): errors never poison retries and nobody hangs on a
- * failed stream.
+ * failed stream. An entry still unsettled at the deadline resolves the same
+ * way and is dropped, so a stuck leader cannot hold later requests forever;
+ * its late answer serves only its own request.
  */
+import type { SiteScope } from "./base-path"
+
 export interface SharedHtmlResponse {
     pathname: string
     status: number
@@ -27,14 +31,52 @@ export interface CoalescableResult {
     response: Response
 }
 
+// Sharing is only a latency optimization: past this point a stalled render
+// costs less as duplicate work than as a queue of requests waiting on it.
+export const PAGE_RENDER_COALESCE_DEADLINE_MS = 15_000
+
 // Only document routes are coalesced: API, asset, agent-file and static-file
 // paths never run the page render.
 const NON_PAGE_PATH =
     /^\/(?:api|_serverFn|_assets|_theme|\.well-known|og)(?:\/|$)|^\/(?:llms\.txt|llms-full\.txt|sitemap\.xml|sitemap\.md|AGENTS\.md|skill\.md|changes\.md|robots\.txt|manifest\.webmanifest|favicon\.ico)$|\.(?:md|xml|rss\.xml|pdf|json|txt|ico|webmanifest|css|js)$/i
 
+// Registry fields feed branding, repository links and document scripts, so
+// the resolved-site input is this whole shape rather than the row id alone.
+function siteKey(site: SiteScope["site"] | undefined) {
+    if (!site) return null
+    return {
+        id: site.id,
+        slug: site.slug,
+        name: site.name,
+        description: site.description,
+        repo: site.repo
+            ? {
+                  owner: site.repo.owner,
+                  name: site.repo.name,
+                  branch: site.repo.branch,
+                  subdir: site.repo.subdir,
+              }
+            : null,
+        analyticsEnabled: site.analyticsEnabled,
+        webmcpEnabled: site.webmcpEnabled,
+    }
+}
+
+// Rebuild the union: JSON key order is insertion order, which must not split
+// two spellings of the same selector.
+function versionSelectorKey(
+    selector: SiteScope["versionSelector"] | undefined,
+) {
+    if (selector === undefined) return null
+    if (selector === "current") return "current"
+    return selector.kind === "commit"
+        ? { kind: "commit", sha: selector.sha }
+        : { kind: "preview", shaPrefix: selector.shaPrefix }
+}
+
 export function pageRenderCoalesceKey(
     request: Request,
-    scope?: { basePath?: string; publicOrigin?: string | null },
+    scope?: Partial<SiteScope>,
 ): string | null {
     if (request.method !== "GET") return null
     if (
@@ -56,6 +98,9 @@ export function pageRenderCoalesceKey(
         request.headers.get("accept") ?? "",
         scope?.basePath ?? "",
         scope?.publicOrigin ?? "",
+        siteKey(scope?.site),
+        versionSelectorKey(scope?.versionSelector),
+        scope?.preview === true,
     ])
 }
 
@@ -145,10 +190,21 @@ export function createPageRenderCoalescer() {
         const drop = () => {
             if (inFlight.get(key) === entry) inFlight.delete(key)
         }
-        const notShared = () => {
-            resolveShared(null)
+        let settled = false
+        let expired = false
+        const settle = (value: SharedHtmlResponse | null) => {
+            if (settled) return
+            settled = true
+            clearTimeout(deadline)
+            resolveShared(value)
             drop()
         }
+        const deadline = setTimeout(() => {
+            expired = true
+            settle(null)
+        }, PAGE_RENDER_COALESCE_DEADLINE_MS)
+        deadline.unref()
+        const notShared = () => settle(null)
         let result: CoalescableResult
         try {
             result = await render()
@@ -156,6 +212,9 @@ export function createPageRenderCoalescer() {
             notShared()
             throw error
         }
+        // Past the deadline the entry is already gone and its followers are
+        // rendering themselves; this late answer belongs only to its request.
+        if (expired) return result
         // Nobody overlapped this render: return the response untouched, so a
         // normal single request pays no buffering/tee cost.
         const body = entry.joined ? shareableBody(result.response) : null
@@ -171,10 +230,7 @@ export function createPageRenderCoalescer() {
             return result
         }
         const [forClient, forBuffer] = branches
-        void readSharedBody(forBuffer, result).then((shared) => {
-            resolveShared(shared)
-            drop()
-        })
+        void readSharedBody(forBuffer, result).then(settle)
         const response = result.response
         return {
             ...result,

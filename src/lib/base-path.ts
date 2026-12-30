@@ -1,6 +1,7 @@
 import type { AsyncLocalStorage } from "node:async_hooks"
 import { createIsomorphicFn, createServerOnlyFn } from "@tanstack/react-start"
 import { createContext, use } from "react"
+import type { SiteResolution } from "@/extensions/types"
 import { originFromRequest } from "./shared"
 
 /**
@@ -49,13 +50,19 @@ import { originFromRequest } from "./shared"
  *   document, read the base path through this context; unprovided, it falls
  *   back to `basePath()`.
  * - `siteScope()`: server only. The AsyncLocalStorage server.ts fills with
- *   the resolved site's `{ basePath, publicOrigin }` for the request. Never
- *   a request header, which a client could set.
+ *   the request's site resolution. Never a request header, which a client
+ *   could set.
  */
 
 export interface SiteScope {
     basePath: string
     publicOrigin: string | null
+    /** Host extensions may derive the resolution from request shape the URL
+     * does not expose, so the render coalescer keys on these facts too.
+     * Absent only when the lookup itself failed. */
+    site?: SiteResolution["site"]
+    versionSelector?: SiteResolution["versionSelector"]
+    preview?: SiteResolution["preview"]
 }
 
 // Created on first use on the server. Loaded at run time rather than

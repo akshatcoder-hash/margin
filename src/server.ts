@@ -126,6 +126,9 @@ export default createServerEntry({
             ? {
                   basePath: resolution.basePath,
                   publicOrigin: resolution.publicOrigin,
+                  site: resolution.site,
+                  versionSelector: resolution.versionSelector,
+                  preview: resolution.preview,
               }
             : { basePath: "", publicOrigin: null }
         // A noindex site marks every response it serves, whichever route or

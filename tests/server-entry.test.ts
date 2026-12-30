@@ -9,22 +9,33 @@
  */
 import { afterEach, expect, it, vi } from "vitest"
 import type { SiteResolution } from "@/extensions/types"
-import { withBase } from "@/lib/base-path"
+import { type SiteScope, siteScope, withBase } from "@/lib/base-path"
 
 const calls = vi.hoisted(() => {
-    const events: string[] = []
-    const scheduled: unknown[] = []
-    const drained = Promise.resolve()
-    const seen: { path: string; prefixed: string }[] = []
-    const captured: { error: unknown; url: string | undefined }[] = []
-    return {
-        events,
-        captured,
+    const state: {
+        events: string[]
+        scheduled: unknown[]
+        drained: Promise<void>
+        sampled: boolean
+        seen: { path: string; prefixed: string }[]
+        scopes: (SiteScope | undefined)[]
+        captured: { error: unknown; url: string | undefined }[]
+        respond: (request: Request) => Response
+        basePath: string
+        noindex: boolean
+        lookupFails: boolean
+        site: SiteResolution["site"]
+        versionSelector: SiteResolution["versionSelector"]
+        preview: boolean
+    } = {
+        events: [],
+        captured: [],
         // Whether the request span's sampler keeps it.
         sampled: true,
-        drained,
-        scheduled,
-        seen,
+        drained: Promise.resolve(),
+        scheduled: [],
+        seen: [],
+        scopes: [],
         // What the Start handler answers; each case sets its own.
         respond: (_request: Request): Response => {
             throw new Error("render failed")
@@ -32,7 +43,11 @@ const calls = vi.hoisted(() => {
         basePath: "",
         noindex: false,
         lookupFails: false,
+        site: null,
+        versionSelector: "current",
+        preview: false,
     }
+    return state
 })
 
 vi.mock("@tanstack/react-start/server", () => ({
@@ -43,6 +58,7 @@ vi.mock("@tanstack/react-start/server", () => ({
             path: `${new URL(request.url).pathname}${new URL(request.url).search}`,
             prefixed: withBase("/y"),
         })
+        calls.scopes.push(siteScope().getStore())
         return calls.respond(request)
     },
 }))
@@ -54,9 +70,9 @@ vi.mock("#docs-extensions", () => ({
         resolveSite: async (): Promise<SiteResolution> => {
             if (calls.lookupFails) throw new Error("registry unavailable")
             return {
-                site: null,
-                versionSelector: "current",
-                preview: false,
+                site: calls.site,
+                versionSelector: calls.versionSelector,
+                preview: calls.preview,
                 canonicalHost: null,
                 basePath: calls.basePath,
                 publicOrigin: null,
@@ -112,15 +128,31 @@ afterEach(async () => {
     calls.captured.length = 0
     calls.sampled = true
     calls.seen.length = 0
+    calls.scopes.length = 0
     calls.basePath = ""
     calls.noindex = false
     calls.lookupFails = false
+    calls.site = null
+    calls.versionSelector = "current"
+    calls.preview = false
     calls.respond = () => {
         throw new Error("render failed")
     }
 })
 
 const entry = async () => (await import("../src/server")).default
+
+function resolvedSite(id: string): NonNullable<SiteResolution["site"]> {
+    return {
+        id,
+        slug: `site-${id}`,
+        name: `Site ${id}`,
+        description: "",
+        repo: null,
+        analyticsEnabled: true,
+        webmcpEnabled: false,
+    }
+}
 
 it("reports a page render's error with its request before rethrowing", async () => {
     const server = await entry()
@@ -180,6 +212,37 @@ it("places the extension's short-circuits behind the base path", async () => {
     )
     expect(calls.seen).toEqual([
         { path: "/_margin/proxy-check", prefixed: "/docs/y" },
+    ])
+})
+
+it("carries each request's resolved site, version selector and preview flag in the site scope", async () => {
+    const firstSite = resolvedSite("one")
+    const secondSite = resolvedSite("two")
+    calls.respond = () => new Response("page")
+    const server = await entry()
+
+    calls.site = firstSite
+    await server.fetch(new Request("https://docs.test.invalid/guide"))
+    calls.site = secondSite
+    calls.versionSelector = { kind: "commit", sha: "abc123" }
+    calls.preview = true
+    await server.fetch(new Request("https://docs.test.invalid/guide"))
+
+    expect(calls.scopes).toEqual([
+        {
+            basePath: "",
+            publicOrigin: null,
+            site: firstSite,
+            versionSelector: "current",
+            preview: false,
+        },
+        {
+            basePath: "",
+            publicOrigin: null,
+            site: secondSite,
+            versionSelector: { kind: "commit", sha: "abc123" },
+            preview: true,
+        },
     ])
 })
 

@@ -1,6 +1,8 @@
-import { describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import type { SiteScope } from "@/lib/base-path"
 import {
     createPageRenderCoalescer,
+    PAGE_RENDER_COALESCE_DEADLINE_MS,
     pageRenderCoalesceKey,
 } from "@/lib/page-coalesce"
 
@@ -22,6 +24,32 @@ function deferred() {
     const promise = new Promise<void>((resolve) => (release = resolve))
     return { promise, release }
 }
+
+function site(id: string): NonNullable<SiteScope["site"]> {
+    return {
+        id,
+        slug: `site-${id}`,
+        name: `Site ${id}`,
+        description: "",
+        repo: null,
+        analyticsEnabled: true,
+        webmcpEnabled: false,
+    }
+}
+
+function keyWithResolution(resolution: Partial<SiteScope>): string {
+    const key = pageRenderCoalesceKey(new Request("https://docs.test/guide"), {
+        basePath: "",
+        publicOrigin: null,
+        ...resolution,
+    })
+    if (!key) throw new Error("expected the document GET to be eligible")
+    return key
+}
+
+afterEach(() => {
+    vi.useRealTimers()
+})
 
 describe("page render coalesce eligibility", () => {
     const scope = { basePath: "", publicOrigin: null }
@@ -99,6 +127,54 @@ describe("page render coalesce eligibility", () => {
             }),
         ).not.toBe(base)
     })
+
+    test("the key separates the resolved site, version selector and preview flag", () => {
+        const base = keyWithResolution({
+            site: site("one"),
+            versionSelector: "current",
+            preview: false,
+        })
+        expect(
+            keyWithResolution({
+                site: site("two"),
+                versionSelector: "current",
+                preview: false,
+            }),
+        ).not.toBe(base)
+        expect(
+            keyWithResolution({
+                site: site("one"),
+                versionSelector: { kind: "commit", sha: "abc123" },
+                preview: false,
+            }),
+        ).not.toBe(base)
+        expect(
+            keyWithResolution({
+                site: site("one"),
+                versionSelector: "current",
+                preview: true,
+            }),
+        ).not.toBe(base)
+        expect(
+            keyWithResolution({
+                site: null,
+                versionSelector: "current",
+                preview: false,
+            }),
+        ).not.toBe(base)
+    })
+
+    test("equivalent version selectors key the same however their object was written", () => {
+        expect(
+            keyWithResolution({
+                versionSelector: { kind: "commit", sha: "abc123" },
+            }),
+        ).toBe(
+            keyWithResolution({
+                versionSelector: { sha: "abc123", kind: "commit" },
+            }),
+        )
+    })
 })
 
 describe("page render in-flight coalescing", () => {
@@ -119,6 +195,41 @@ describe("page render in-flight coalescing", () => {
         expect(renders).toBe(1)
         expect(await ra.response.text()).toBe("<p>same</p>")
         expect(await rb.response.text()).toBe("<p>same</p>")
+    })
+
+    test("different resolved sites or version selectors never share a render", async () => {
+        const coalesce = createPageRenderCoalescer()
+        let renders = 0
+        const { promise: gate, release } = deferred()
+        const render = async () => {
+            renders += 1
+            await gate
+            return htmlResult("<p>same url</p>")
+        }
+        const fallback = async () => htmlResult("<p>fallback</p>")
+        const keys = [
+            keyWithResolution({
+                site: site("one"),
+                versionSelector: "current",
+                preview: false,
+            }),
+            keyWithResolution({
+                site: site("two"),
+                versionSelector: "current",
+                preview: false,
+            }),
+            keyWithResolution({
+                site: site("one"),
+                versionSelector: { kind: "commit", sha: "abc123" },
+                preview: false,
+            }),
+        ]
+        const pending = keys.map((key) =>
+            coalesce(key, request, render, fallback),
+        )
+        release()
+        await Promise.all(pending)
+        expect(renders).toBe(keys.length)
     })
 
     test("a later request renders again after a successful burst", async () => {
@@ -336,5 +447,90 @@ describe("page render in-flight coalescing", () => {
             fallback,
         )
         expect(await retry.response.text()).toBe("<p>fresh</p>")
+    })
+
+    test("a leader that never settles releases followers at the deadline and drops the entry", async () => {
+        vi.useFakeTimers()
+        const coalesce = createPageRenderCoalescer()
+        let fallbacks = 0
+        const stuck = () => new Promise<never>(() => {})
+        const fallback = async () => {
+            fallbacks += 1
+            return htmlResult("<p>own</p>")
+        }
+        void coalesce("k", request, stuck, fallback)
+        let followerSettled = false
+        const follower = coalesce("k", request, stuck, fallback).then(
+            (result) => {
+                followerSettled = true
+                return result
+            },
+        )
+
+        await vi.advanceTimersByTimeAsync(PAGE_RENDER_COALESCE_DEADLINE_MS - 1)
+        expect(followerSettled).toBe(false)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(followerSettled).toBe(true)
+
+        const result = await follower
+        expect(fallbacks).toBe(1)
+        expect(await result.response.text()).toBe("<p>own</p>")
+
+        let freshRenders = 0
+        const fresh = await coalesce(
+            "k",
+            request,
+            async () => {
+                freshRenders += 1
+                return htmlResult("<p>fresh</p>")
+            },
+            fallback,
+        )
+        expect(freshRenders).toBe(1)
+        expect(await fresh.response.text()).toBe("<p>fresh</p>")
+    })
+
+    test("a late leader answer cannot displace the entry that replaced it", async () => {
+        vi.useFakeTimers()
+        const coalesce = createPageRenderCoalescer()
+        const first = deferred()
+        const replacement = deferred()
+        let firstRenders = 0
+        let replacementRenders = 0
+        const fallback = async () => htmlResult("<p>own</p>")
+        const firstRender = async () => {
+            firstRenders += 1
+            await first.promise
+            return htmlResult("<p>late</p>")
+        }
+        const replacementRender = async () => {
+            replacementRenders += 1
+            await replacement.promise
+            return htmlResult("<p>fresh</p>")
+        }
+        const leader = coalesce("k", request, firstRender, fallback)
+        const follower = coalesce("k", request, firstRender, fallback)
+        await vi.advanceTimersByTimeAsync(PAGE_RENDER_COALESCE_DEADLINE_MS)
+        expect(await (await follower).response.text()).toBe("<p>own</p>")
+
+        const replacementLeader = coalesce(
+            "k",
+            request,
+            replacementRender,
+            fallback,
+        )
+        expect(replacementRenders).toBe(1)
+        first.release()
+        const late = await leader
+        expect(await late.response.text()).toBe("<p>late</p>")
+
+        const joined = coalesce("k", request, replacementRender, fallback)
+        expect(replacementRenders).toBe(1)
+        replacement.release()
+        const [fresh, shared] = await Promise.all([replacementLeader, joined])
+        expect(await fresh.response.text()).toBe("<p>fresh</p>")
+        expect(await shared.response.text()).toBe("<p>fresh</p>")
+        expect(firstRenders).toBe(1)
+        expect(replacementRenders).toBe(1)
     })
 })

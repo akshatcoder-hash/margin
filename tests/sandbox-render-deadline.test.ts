@@ -1,8 +1,10 @@
-import { expect, test, vi } from "vitest"
+import { afterAll, beforeAll, expect, test, vi } from "vitest"
 import {
+    configureSandboxPrewarmForTests,
     renderMdxInSandbox,
     SANDBOX_RENDER_HOST_DEADLINE_MS,
     SANDBOX_RENDER_TIMEOUT_MS,
+    shutdownSandboxRender,
 } from "@/lib/sandbox-render"
 
 type HtmlOutput = { kind: "html"; html: string }
@@ -99,6 +101,15 @@ vi.mock("isolated-vm", () => {
     return { default: { Isolate: FakeIsolate } }
 })
 
+beforeAll(() => {
+    configureSandboxPrewarmForTests({ idleMs: null })
+})
+
+afterAll(async () => {
+    configureSandboxPrewarmForTests({ idleMs: null })
+    await shutdownSandboxRender()
+})
+
 const request = new Request("http://sandbox.test/guide")
 
 function input(
@@ -128,6 +139,20 @@ async function waitForEvaluation(marker: string): Promise<EvaluationState> {
     if (!evaluation) throw new Error("expected evaluation")
     return evaluation
 }
+
+test("shutdown disposes a runtime created by an already queued render", async () => {
+    const before = seams.isolates.length
+    const render = renderMdxInSandbox(
+        input("ordinary shutdown-race", "shutdown-race"),
+    )
+    await shutdownSandboxRender()
+    const result = await render
+
+    expect(result).toMatchObject({ ok: true })
+    const created = seams.isolates.slice(before)
+    expect(created.length).toBeGreaterThan(0)
+    expect(created.every((isolate) => isolate.isDisposed)).toBe(true)
+})
 
 test("an evaluation settling inside the host deadline grace completes", async () => {
     expect(SANDBOX_RENDER_HOST_DEADLINE_MS).toBe(

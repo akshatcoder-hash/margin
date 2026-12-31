@@ -5,7 +5,10 @@ import {
     findPath,
     getPageTreePeers,
 } from "fumadocs-core/page-tree"
-import type { AdvancedIndex } from "fumadocs-core/search/server"
+import {
+    type AdvancedIndex,
+    createSearchAPI,
+} from "fumadocs-core/search/server"
 import { LRUCache } from "lru-cache"
 import { toString as mdastToString } from "mdast-util-to-string"
 import { remark } from "remark"
@@ -15,7 +18,6 @@ import { env } from "../env"
 import { agentConfig } from "./agent.config"
 import { basePath, stripBase, withBase } from "./base-path"
 import { withBaseInMarkdown } from "./base-path-markdown"
-import { createMarginSearchServer } from "./search-server"
 import { docsRoute, slugsToMarkdownPath } from "./shared"
 import {
     agentMarkdownForPages,
@@ -62,7 +64,7 @@ const ORAMA_LANGUAGES: Record<string, string> = {
  * `waitUntil`. Recency-bounded: each entry holds a whole Orama index. */
 const searchServers = new LRUCache<
     string,
-    Awaited<ReturnType<typeof createMarginSearchServer>>,
+    ReturnType<typeof createSearchAPI>,
     { ctx: DocsContext; slugs: string[] }
 >({
     max: 16,
@@ -184,12 +186,17 @@ async function buildSearchServer(ctx: DocsContext, slugs: string[]) {
     // outside Orama's supported set keep the English tokenizer — still
     // substring-capable, never a crash.
     // https://docs.orama.com/docs/orama-js/supported-languages
-    return createMarginSearchServer({
+    const server = createSearchAPI("advanced", {
         language:
             ORAMA_LANGUAGES[(ctx.activeLocale ?? "en").split("-")[0] ?? "en"] ??
             "english",
         indexes,
     })
+    // Resolve once the index exists, and surface a failed build as this
+    // build's rejection (dropped from the memo, retried next request)
+    // instead of an unhandled one.
+    await server.search("", { limit: 1 })
+    return server
 }
 
 /**

@@ -1,7 +1,8 @@
 import type { Root } from "hast"
 import { type Evaluater, toJsxRuntime } from "hast-util-to-jsx-runtime"
+import { LRUCache } from "lru-cache"
 import type { MDXComponents } from "mdx/types"
-import { useMemo } from "react"
+import { type ReactNode, useMemo } from "react"
 import { Fragment, jsx, jsxs } from "react/jsx-runtime"
 import { custom } from "zod/mini"
 import { getMDXComponents } from "@/components/mdx"
@@ -85,19 +86,35 @@ const hastRootSchema = custom<Root>(
         value.type === "root",
 )
 
+/** Rendered element trees keyed by their immutable hastJson source (itself
+ * the body payload). Element trees are pure — no user-specific state — so
+ * one tree serves every render of the same content version's page, across
+ * requests on the server. UTF-16 length × 2 approximates the retained
+ * payload; the element tree is the same order of magnitude as the JSON it
+ * came from. */
+const renderedHast = new LRUCache<string, { node: ReactNode }>({
+    max: 256,
+    maxSize: 32 * 1024 * 1024,
+    sizeCalculation: (_entry, hastJson) => Math.max(1, hastJson.length * 2),
+})
+
+function renderHast(hastJson: string): ReactNode {
+    const cached = renderedHast.get(hastJson)
+    if (cached !== undefined) return cached.node
+    const node = toJsxRuntime(hastRootSchema.parse(JSON.parse(hastJson)), {
+        Fragment,
+        jsx,
+        jsxs,
+        components,
+        createEvaluater: () => evaluater,
+    })
+    renderedHast.set(hastJson, { node })
+    return node
+}
+
 export function HastBody(props: { hastJson: string }) {
     // The tree crosses the loader boundary as a JSON string (see
     // source.ts/DocsPageBody); parse and convert once per body identity so a
     // parent re-render (assistant open, locale strings) reuses the elements.
-    return useMemo(
-        () =>
-            toJsxRuntime(hastRootSchema.parse(JSON.parse(props.hastJson)), {
-                Fragment,
-                jsx,
-                jsxs,
-                components,
-                createEvaluater: () => evaluater,
-            }),
-        [props.hastJson],
-    )
+    return useMemo(() => renderHast(props.hastJson), [props.hastJson])
 }

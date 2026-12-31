@@ -266,8 +266,9 @@ describe.skipIf(!hasDocsDb)("docs request resolution statements", () => {
             ])
             expect(statements.filter(isPointerJoin)).toHaveLength(1)
             expect(statements.filter(readsServedUrl)).toEqual([])
-            // Pointer gate + page body.
-            expect(statements).toHaveLength(2)
+            // Pointer gate only: the page body is memoized per immutable
+            // (site, version, path), so the warm render reuses it.
+            expect(statements).toHaveLength(1)
         } finally {
             await dropSite(siteId)
         }
